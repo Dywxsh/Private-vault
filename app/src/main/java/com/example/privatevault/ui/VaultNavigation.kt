@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.privatevault.Screen
 
+internal val dockClearance = 106.dp
+
 private val destinations = listOf(
     Triple(Screen.Home, "Beranda", Icons.Default.Home),
     Triple(Screen.RootFiles, "Utama", Icons.Default.Image),
@@ -47,10 +49,15 @@ internal fun VaultNavigation(screen: Screen, select: (Screen) -> Unit, add: () -
             HolidayShelf { holiday = false }
         }
     }
-    val glass = Brush.verticalGradient(listOf(Card.copy(.92f), Card2.copy(.56f), Card.copy(.84f)))
-    Surface(modifier = Modifier.navigationBarsPadding().padding(horizontal = 6.dp, vertical = 9.dp)
+    val glass = Brush.verticalGradient(
+        0f to Card.copy(alpha = .88f),
+        .18f to Card2.copy(alpha = .74f),
+        .62f to Card.copy(alpha = if (nightMode) .76f else .70f),
+        1f to Card2.copy(alpha = .86f)
+    )
+    Surface(modifier = Modifier.navigationBarsPadding().padding(horizontal = 10.dp, vertical = 10.dp)
         .then(if (nightMode) Modifier.shadow(7.dp, CircleShape) else Modifier).background(glass, CircleShape)
-        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.85f), Line.copy(.55f))), CircleShape),
+        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.9f), Color.White.copy(.32f), Accent.copy(.38f))), CircleShape),
         shape = CircleShape, color = Color.Transparent) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 9.dp).selectableGroup(),
             verticalAlignment = Alignment.CenterVertically) {
@@ -83,7 +90,7 @@ internal fun VaultNavigation(screen: Screen, select: (Screen) -> Unit, add: () -
                     animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f),
                     label = "Tab lift"
                 )
-                val ink = if (active) Accent else Muted
+                val ink = if (active) Accent else MaterialTheme.colorScheme.onSurface.copy(alpha = .88f)
                 Column(Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).selectable(active, role = Role.Tab) { select(page) }
                     .heightIn(min = 52.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
