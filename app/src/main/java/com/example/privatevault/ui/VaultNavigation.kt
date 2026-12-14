@@ -48,18 +48,18 @@ internal fun VaultNavigation(screen: Screen, select: (Screen) -> Unit, add: () -
         }
     }
     val glass = Brush.verticalGradient(listOf(Card.copy(.92f), Card2.copy(.56f), Card.copy(.84f)))
-    Surface(modifier = Modifier.navigationBarsPadding().padding(horizontal = 10.dp, vertical = 9.dp)
-        .shadow(7.dp, CircleShape).background(glass, CircleShape)
+    Surface(modifier = Modifier.navigationBarsPadding().padding(horizontal = 6.dp, vertical = 9.dp)
+        .then(if (nightMode) Modifier.shadow(7.dp, CircleShape) else Modifier).background(glass, CircleShape)
         .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.85f), Line.copy(.55f))), CircleShape),
         shape = CircleShape, color = Color.Transparent) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp).selectableGroup(),
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 9.dp).selectableGroup(),
             verticalAlignment = Alignment.CenterVertically) {
             destinations.forEachIndexed { index, (page, label, icon) ->
                 if (index == 2) {
                     Box(Modifier.size(54.dp).background(Color.White.copy(.38f), CircleShape), contentAlignment = Alignment.Center) {
                         if (screen == Screen.Home || screen == Screen.RootFiles) {
                             IconButton(onClick = add, modifier = Modifier.size(48.dp)
-                                .shadow(5.dp, CircleShape)
+                                .then(if (nightMode) Modifier.shadow(5.dp, CircleShape) else Modifier)
                                 .background(Brush.verticalGradient(listOf(Color(0xFF66DEFF),
                                     Color(0xFF1386DD), Color(0xFF074BA4))), CircleShape)
                                 .border(1.dp, Color(0x88E1FAFF), CircleShape)) {
@@ -68,7 +68,7 @@ internal fun VaultNavigation(screen: Screen, select: (Screen) -> Unit, add: () -
                             }
                         } else {
                             IconButton(onClick = { holiday = true }, modifier = Modifier.size(50.dp)
-                                .shadow(5.dp, CircleShape).background(Brush.verticalGradient(listOf(
+                                .then(if (nightMode) Modifier.shadow(5.dp, CircleShape) else Modifier).background(Brush.verticalGradient(listOf(
                                     Color(0xFF376CF7), Color(0xFF102852))), CircleShape)
                                 .border(1.dp, Color.White.copy(.85f), CircleShape)) {
                                 androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(
