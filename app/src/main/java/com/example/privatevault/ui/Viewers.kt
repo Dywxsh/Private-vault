@@ -85,6 +85,7 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
     var favorite by remember(safeFiles[pager.currentPage].file.absolutePath) { mutableStateOf(repo.isFav(safeFiles[pager.currentPage])) }
     val export = rememberExportUi(repo, onChanged, onStarted = onBack)
     val current = safeFiles[pager.currentPage]
+    var comicLocked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(pager.currentPage) { onPageChanged(safeFiles[pager.currentPage.coerceIn(0, safeFiles.lastIndex)]) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
@@ -134,7 +135,7 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
     )
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { safeFiles[it].file.absolutePath }) { page ->
+        HorizontalPager(state = pager, userScrollEnabled = !comicLocked || safeFiles[pager.settledPage].type != MediaType.COMIC, modifier = Modifier.fillMaxSize(), key = { safeFiles[it].file.absolutePath }) { page ->
             val f = safeFiles[page]
             key(f.file.absolutePath) {
                 // first = sudah selesai dicoba, second = file hasil dekripsi (null jika gagal)
@@ -151,7 +152,7 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
                         MediaType.VIDEO -> VideoPlayer(plain, positionKey = f.file.absolutePath, active = pager.currentPage == page,
                             controlsVisible = controlsVisible, onControlsChange = { controlsVisible = it },
                             landscape = landscape, onToggleOrientation = toggleOrientation)
-                        MediaType.COMIC -> CbzReader(plain,
+                        MediaType.COMIC -> CbzReader(plain, locked = comicLocked, toggleLock = { comicLocked = !comicLocked },
                             onInteraction = { controlsVisible = false },
                             controlsVisible = controlsVisible,
                             onToggleControls = { controlsVisible = !controlsVisible },
@@ -654,6 +655,8 @@ class CbzBook(val dir: File, val pages: List<CbzPageInfo>, private val source: F
 @Composable
 fun CbzReader(
     file: File,
+    locked: Boolean = false,
+    toggleLock: (() -> Unit)? = null,
     fullscreen: Boolean = false,
     onInteraction: () -> Unit = {},
     controlsVisible: Boolean = true,
@@ -685,7 +688,7 @@ fun CbzReader(
     }
     when {
         ready != null && ready.pages.isNotEmpty() ->
-            CbzReaderContent(file, ready, fullscreen, onInteraction, controlsVisible, onToggleControls, onSetCover)
+            CbzReaderContent(file, ready, locked, toggleLock, fullscreen, onInteraction, controlsVisible, onToggleControls, onSetCover)
         finished -> Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
             Text("CBZ tidak berisi gambar atau arsip tidak dapat dibaca", color = Color.White)
         }
@@ -703,6 +706,8 @@ fun CbzReader(
 private fun CbzReaderContent(
     file: File,
     book: CbzBook,
+    locked: Boolean,
+    toggleLock: (() -> Unit)?,
     fullscreen: Boolean,
     onInteraction: () -> Unit,
     controlsVisible: Boolean,
@@ -815,8 +820,16 @@ private fun CbzReaderContent(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                FilterChip(selected = !verticalMode, onClick = { verticalMode = false }, label = { Text("Halaman") })
-                FilterChip(selected = verticalMode, onClick = { verticalMode = true }, label = { Text("Gulir panjang") })
+                val contrast = FilterChipDefaults.filterChipColors(
+                    containerColor = Color(0xFF26384D), labelColor = Color.White,
+                    selectedContainerColor = Color(0xFF91DEFF), selectedLabelColor = Color(0xFF072238))
+                if (toggleLock != null) IconButton(onClick = toggleLock, modifier = Modifier.size(40.dp)) {
+                    Icon(if (locked) Icons.Default.Lock else Icons.Default.LockOpen,
+                        if (locked) "Buka kunci perpindahan file" else "Kunci perpindahan file",
+                        tint = if (locked) Color(0xFFFFD574) else Color.White)
+                }
+                FilterChip(selected = !verticalMode, onClick = { verticalMode = false }, colors = contrast, label = { Text("Geser") })
+                FilterChip(selected = verticalMode, onClick = { verticalMode = true }, colors = contrast, label = { Text("Gulir") })
                 IconButton(onClick = { coverCandidate = names[currentIndex.coerceIn(0, names.lastIndex)] }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.AddPhotoAlternate, "Jadikan sampul", tint = Color.White)
                 }
