@@ -700,7 +700,7 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
             items(shown, key = { it.first().file.absolutePath }, contentType = { "media-row" }) { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { row.forEach { file -> Thumb(repo, file, Modifier.weight(1f), selected = if (selectedFiles.isNotEmpty()) selectedFiles.contains(file) else null, onToggle = { if (selectedFiles.contains(file)) selectedFiles.remove(file) else selectedFiles.add(file) }, onLongClick = { if (file !in selectedFiles) selectedFiles.add(file) }) { if (selectedFiles.isNotEmpty()) { if (selectedFiles.contains(file)) selectedFiles.remove(file) else selectedFiles.add(file) } else onFile(file, visibleMedia) } }; repeat(cols - row.size) { Spacer(Modifier.weight(1f)) } }
             }
-            item { Spacer(Modifier.height(80.dp)) }
+            item { Spacer(Modifier.height(dockClearance)) }
         }
         }
     }
@@ -998,7 +998,7 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
             if (loaded == null || sorted == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             else if (items.isEmpty() && !importing) EmptyState(tab, if (folder == null && !rootFiles) "Tandai file dengan ikon hati supaya muncul di sini." else "Tekan Tambah untuk menyimpan file ke sini.")
             Box(Modifier.fillMaxSize()) {
-                LazyVerticalGrid(state = gridState, columns = GridCells.Adaptive(minSize = 104.dp), contentPadding = PaddingValues(start = 10.dp, top = 4.dp, end = 10.dp, bottom = 88.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                LazyVerticalGrid(state = gridState, columns = GridCells.Adaptive(minSize = 104.dp), contentPadding = PaddingValues(start = 10.dp, top = 4.dp, end = 10.dp, bottom = if (folder == null) dockClearance else 88.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(items, key = { it.file.absolutePath }) { f ->
                         Thumb(repo, f,
                             selected = if (sel.isNotEmpty()) sel.contains(f) else null,
@@ -1011,7 +1011,7 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
                         }
                     }
                 }
-                FastScrollbar(gridState, items.size, Modifier.align(Alignment.CenterEnd).padding(top = 8.dp, bottom = 92.dp))
+                FastScrollbar(gridState, items.size, Modifier.align(Alignment.CenterEnd).padding(top = 8.dp, bottom = if (folder == null) dockClearance else 92.dp))
             }
         }
     }
@@ -1077,7 +1077,7 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
     val backup = rememberBackupUi(repo, onChanged)
     var moveOrig by remember { mutableStateOf(repo.moveOriginals) }
     Scaffold(containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground, topBar = { TopAppBar(title = { Text("Pengaturan") }, navigationIcon = { IconButton(onBack) { Icon(Icons.Default.ArrowBack, null) } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)) }) { pad ->
-        Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(bottom = dockClearance).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Tema gelap", Modifier.weight(1f))
                 Switch(nightMode, onCheckedChange = {
