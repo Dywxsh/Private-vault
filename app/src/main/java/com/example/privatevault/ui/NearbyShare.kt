@@ -1,0 +1,459 @@
+@file:Suppress("MissingPermission", "DEPRECATION")
+package com.example.privatevault.ui
+
+import android.bluetooth.*
+import android.content.*
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.ParcelUuid
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import com.example.privatevault.data.VaultFile
+import com.example.privatevault.data.VaultRepository
+import kotlinx.coroutines.*
+import java.io.*
+import java.nio.ByteBuffer
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
+
+private const val MAGIC = 0x44484B32
+private const val LIMIT = 512L * 1024 * 1024
+private val validId = Regex("[A-Za-z0-9_-]{2,12}")
+private data class Peer(val device: BluetoothDevice, val id: String)
+
+// A discoverable RFCOMM service carries the public alias, leaving the phone name unchanged.
+private fun service(id: String): UUID {
+    require(validId.matches(id))
+    val data = ByteBuffer.allocate(16).putInt(MAGIC).put(id.toByteArray()).array()
+    val buffer = ByteBuffer.wrap(data)
+    return UUID(buffer.long, buffer.long)
+}
+
+private fun alias(uuid: UUID): String? {
+    val data = ByteBuffer.allocate(16).putLong(uuid.mostSignificantBits).putLong(uuid.leastSignificantBits)
+    if (data.getInt(0) != MAGIC) return null
+    return String(data.array(), 4, 12, Charsets.US_ASCII).trimEnd('\u0000')
+        .takeIf { validId.matches(it) && service(it) == uuid }
+}
+
+private fun wireName(name: String): String {
+    val base = name.substringBeforeLast('.').filter { it.isLetterOrDigit() || it in " ._-" }
+        .trim(' ', '.').take(48).trimEnd(' ', '.').ifBlank { "Media" }
+    return base + "." + File(name).extension.lowercase()
+}
+
+private class Channel {
+    private val current = AtomicReference<Closeable?>()
+    private val closed = Closeable {}
+    fun stop() { runCatching { current.getAndSet(closed)?.close() } }
+    private fun <T : Closeable> track(item: T): T {
+        if (!current.compareAndSet(null, item)) {
+            item.close()
+            throw IOException()
+        }
+        return item
+    }
+    fun connect(peer: Peer) = track(peer.device.createRfcommSocketToServiceRecord(service(peer.id))).apply { connect() }
+    fun listen(adapter: BluetoothAdapter, id: String): BluetoothSocket {
+        val server = track(adapter.listenUsingRfcommWithServiceRecord("Dhika", service(id)))
+        val socket = server.use { it.accept(120000) }
+        current.compareAndSet(server, null)
+        return track(socket)
+    }
+}
+
+private class Session(val mine: String) {
+    val channel = Channel()
+    val chosen = CompletableDeferred<List<VaultFile>>()
+    val consent = CompletableDeferred<Boolean>()
+    val save = CompletableDeferred<Boolean>()
+    var status by mutableStateOf("Menyambungkan…")
+    var picking by mutableStateOf(false)
+    var preview by mutableStateOf("")
+    var ready by mutableStateOf(false)
+    var progress by mutableIntStateOf(0)
+    var finished by mutableStateOf(false)
+    var task: Job? = null
+    fun cancel() { channel.stop(); task?.cancel() }
+
+    suspend fun send(repo: VaultRepository, peer: Peer) {
+        channel.connect(peer).use { socket ->
+            val output = DataOutputStream(BufferedOutputStream(socket.outputStream))
+            val input = DataInputStream(socket.inputStream)
+            output.writeInt(MAGIC)
+            output.writeUTF(mine)
+            output.flush()
+            check(input.readUTF() == peer.id)
+            status = "Kirim ke @${peer.id}"
+            picking = true
+            val files = chosen.await()
+            picking = false
+            status = "Menunggu persetujuan @${peer.id}…"
+            val sizes = files.map { it.file.length() }
+            val total = sizes.sum()
+            require(files.size in 1..50 && total in 1..LIMIT)
+            output.writeInt(files.size)
+            files.forEachIndexed { i, f ->
+                output.writeUTF(wireName(f.name))
+                output.writeLong(sizes[i])
+            }
+            output.flush()
+            check(input.readBoolean())
+            val buf = ByteArray(32768)
+            var sent = 0L
+            files.forEachIndexed { i, item ->
+                status = "Mengirim ${i+1}/${files.size} · ${item.name}"
+                repo.shareInput(item).use { stream ->
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val n = stream.read(buf)
+                        if (n < 0) break
+                        output.writeInt(n)
+                        output.write(buf, 0, n)
+                        sent += n
+                        progress = (sent * 100 / total).toInt().coerceAtMost(99)
+                    }
+                }
+                output.writeInt(0)
+            }
+            output.flush()
+            status = "Menunggu konfirmasi penerima…"
+            check(input.readBoolean())
+            progress = 100
+            status = "Semua file diterima @${peer.id}."
+        }
+    }
+
+    suspend fun receive(repo: VaultRepository, adapter: BluetoothAdapter, changed: () -> Unit) {
+        status = "Menunggu pengirim · 120 detik"
+        channel.listen(adapter, mine).use { socket ->
+            val input = DataInputStream(BufferedInputStream(socket.inputStream))
+            val output = DataOutputStream(socket.outputStream)
+            check(input.readInt() == MAGIC)
+            val sender = input.readUTF()
+            require(validId.matches(sender))
+            output.writeUTF(mine)
+            output.flush()
+            status = "@$sender sedang memilih file…"
+            val count = input.readInt()
+            require(count in 1..50)
+            val files = List(count) {
+                val name = input.readUTF()
+                val size = input.readLong()
+                require(name == wireName(name) && VaultFile(File(name)).type != null && size in 1..LIMIT)
+                name to size
+            }
+            val total = files.sumOf { it.second }
+            require(total <= LIMIT)
+            status = "Terima dari @$sender?\n${socket.remoteDevice.address} · ${(total+1023)/1024} KiB"
+            preview = files.joinToString("\n") { it.first }
+            val accepted = consent.await()
+            preview = ""
+            output.writeBoolean(accepted)
+            output.flush()
+            if (!accepted) { status = "Permintaan ditolak."; return }
+            val stage = repo.stageIncoming()
+            try {
+                require(stage.usableSpace > total + 10485760L)
+                val buf = ByteArray(32768)
+                var received = 0L
+                files.forEachIndexed { i, (name, bound) ->
+                    status = "Menerima ${i+1}/$count · $name"
+                    var size = 0L
+                    repo.incomingOutput(stage, name).use { dest ->
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val n = input.readInt()
+                            if (n == 0) break
+                            require(n in 1..buf.size && size + n <= bound)
+                            input.readFully(buf, 0, n)
+                            dest.write(buf, 0, n)
+                            size += n
+                            received += n
+                            progress = (received * 100 / total).toInt().coerceAtMost(99)
+                        }
+                        require(size > 0)
+                    }
+                }
+                output.writeBoolean(true)
+                output.flush()
+                progress = 100
+                status = "$count file diterima. Simpan ke folder baru di brankas?"
+                ready = true
+                if (save.await()) {
+                    currentCoroutineContext().ensureActive()
+                    check(stage.listFiles()?.size == count)
+                    val folder = repo.acceptIncoming(stage)
+                    withContext(NonCancellable + Dispatchers.Main) { changed() }
+                    status = "Tersimpan di $folder"
+                } else status = "Salinan sementara dibuang."
+            } finally {
+                ready = false
+                stage.deleteRecursively()
+            }
+        }
+    }
+}
+
+@Composable
+private fun Radar(adapter: BluetoothAdapter, select: (Peer) -> Unit) {
+    val ctx = LocalContext.current
+    val peers = remember { mutableStateMapOf<String, Peer>() }
+    var round by remember { mutableIntStateOf(0) }
+    var scanning by remember { mutableStateOf(true) }
+    var note by remember { mutableStateOf("") }
+    val found = remember(round) { linkedSetOf<BluetoothDevice>() }
+    DisposableEffect(round) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (!scanning) return
+                val device = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE) ?: return
+                when (intent.action) {
+                    BluetoothDevice.ACTION_FOUND -> found.add(device)
+                    BluetoothDevice.ACTION_UUID -> if (device in found) {
+                        val id = intent.getParcelableArrayExtra(BluetoothDevice.EXTRA_UUID)
+                            ?.filterIsInstance<ParcelUuid>()?.firstNotNullOfOrNull { alias(it.uuid) }
+                        if (id != null) peers[device.address] = Peer(device, id)
+                    }
+                }
+            }
+        }
+        ContextCompat.registerReceiver(ctx, receiver, IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_FOUND)
+            addAction(BluetoothDevice.ACTION_UUID)
+        }, ContextCompat.RECEIVER_EXPORTED)
+        onDispose {
+            ctx.unregisterReceiver(receiver)
+            runCatching { adapter.cancelDiscovery() }
+        }
+    }
+    LaunchedEffect(round) {
+        peers.clear()
+        scanning = true
+        try {
+            note = "Mencari penerima di sekitar…"
+            found.addAll(adapter.bondedDevices)
+            if (adapter.isDiscovering) { adapter.cancelDiscovery(); delay(500) }
+            val started = adapter.startDiscovery()
+            if (started) {
+                delay(1500)
+                for (i in 1..18) {
+                    if (!adapter.isDiscovering) break
+                    delay(1000)
+                }
+                adapter.cancelDiscovery()
+            }
+            note = "Mencocokkan ID Dhika…"
+            for (device in found.toList().take(32)) {
+                if (device.fetchUuidsWithSdp()) delay(550)
+            }
+            delay(5500)
+            note = if (peers.isEmpty()) "Belum ditemukan. Pastikan penerima membuka Terima dan mengizinkan perangkat terlihat. Di Android lama, aktifkan Lokasi." else "Ketuk ID yang sesuai dan cocokkan alamat perangkat."
+        } catch (e: SecurityException) {
+            note = "Periksa izin perangkat sekitar."
+        } finally { scanning = false }
+    }
+    val ink = Accent
+    val phase by produceState(0f, scanning) {
+        while (scanning) { value = (value + .018f) % 1f; delay(48) }
+    }
+    Canvas(Modifier.fillMaxWidth().height(116.dp)) {
+        val r = size.height * .46f
+        drawCircle(ink.copy(.07f), r)
+        for (i in 1..3) drawCircle(ink.copy(.35f), r*i/3, style = Stroke(1.dp.toPx()))
+        drawCircle(ink, 4.dp.toPx())
+        if (scanning) {
+            val angle = phase * 2 * Math.PI
+            drawLine(ink, center, center + Offset(kotlin.math.cos(angle).toFloat()*r,
+                kotlin.math.sin(angle).toFloat()*r), 2.dp.toPx())
+        }
+    }
+    Text(note)
+    peers.values.toList().forEach { peer ->
+        OutlinedButton({ select(peer) }, Modifier.fillMaxWidth()) { Text("@${peer.id} · ${peer.device.address}") }
+    }
+    if (!scanning) TextButton({ round++ }) { Text("Cari lagi") }
+}
+
+@Composable
+private fun Selection(repo: VaultRepository, session: Session) {
+    val files by produceState<List<VaultFile>?>(null, session) {
+        value = withContext(Dispatchers.IO) { repo.allFiles() }
+    }
+    val chosen = remember { mutableStateListOf<VaultFile>() }
+    val bytes = chosen.sumOf { it.file.length() }
+    val list = files
+    if (list == null) CircularProgressIndicator()
+    else if (list.isEmpty()) Text("Belum ada file di brankas.")
+    else {
+        Text("Pilih maksimal 50 file · 512 MiB. Penerima mendapatkan salinan yang bisa dibuka.")
+        LazyColumn(Modifier.fillMaxWidth().height(240.dp)) {
+            items(list, key = { it.file.absolutePath }) { item ->
+                val marked = item in chosen
+                Row(Modifier.fillMaxWidth().clickable {
+                    if (marked) chosen.remove(item)
+                    else if (chosen.size < 50) chosen.add(item)
+                }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(marked, null)
+                    Text("${item.file.parentFile?.name} / ${item.name}", Modifier.padding(start = 10.dp))
+                }
+            }
+        }
+        if (bytes > LIMIT) Text("Ukuran pilihan melebihi 512 MiB.")
+        Button({ session.chosen.complete(chosen.toList()) }, enabled = bytes in 1..LIMIT && !session.chosen.isCompleted) {
+            Text("Kirim ${chosen.size} file")
+        }
+    }
+}
+
+@Composable
+internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit) {
+    var mode by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxWidth().background(Card, MaterialTheme.shapes.medium).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Berbagi Bluetooth · Beta", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button({ mode = "Kirim" }, Modifier.weight(1f)) { Text("Kirim") }
+            OutlinedButton({ mode = "Terima" }, Modifier.weight(1f)) { Text("Terima") }
+        }
+    }
+    val page = mode ?: return
+    val ctx = LocalContext.current
+    val adapter = remember { ctx.getSystemService(BluetoothManager::class.java)?.adapter }
+    if (adapter == null) {
+        AlertDialog(onDismissRequest = { mode = null }, title = { Text("Bluetooth tidak tersedia") },
+            confirmButton = { TextButton({ mode = null }) { Text("Tutup") } })
+        return
+    }
+    val receive = page == "Terima"
+    val prefs = remember { ctx.getSharedPreferences("dhika_share", Context.MODE_PRIVATE) }
+    var id by remember { mutableStateOf(prefs.getString("id", "").orEmpty()) }
+    var draft by remember { mutableStateOf(id) }
+    val permissions = if (Build.VERSION.SDK_INT >= 31) arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT,
+        if (receive) android.Manifest.permission.BLUETOOTH_ADVERTISE else android.Manifest.permission.BLUETOOTH_SCAN)
+        else if (!receive) arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION) else emptyArray()
+    fun granted() = permissions.all { ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED }
+    var allowed by remember { mutableStateOf(granted()) }
+    var enabled by remember { mutableStateOf(allowed && adapter.isEnabled) }
+    var session by remember { mutableStateOf<Session?>(null) }
+    var error by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val changed by rememberUpdatedState(onChanged)
+    fun start(peer: Peer?) {
+        if (session != null || !validId.matches(id)) return
+        val active = Session(id)
+        session = active
+        active.task = scope.launch {
+            val timer = launch {
+                delay(30 * 60_000L)
+                active.cancel()
+            }
+            try {
+                withContext(Dispatchers.IO) {
+                    if (peer == null) active.receive(repo, adapter) { changed() }
+                    else { adapter.cancelDiscovery(); active.send(repo, peer) }
+                }
+            } catch (e: CancellationException) {
+                active.status = "Sesi dihentikan."
+                throw e
+            } catch (e: Exception) {
+                active.status = "Transfer ditolak, terputus, atau waktu habis. Periksa Bluetooth dan ruang kosong, lalu coba lagi."
+            } finally {
+                timer.cancel()
+                active.channel.stop()
+                active.finished = true
+            }
+        }
+    }
+    DisposableEffect(Unit) { onDispose { session?.cancel() } }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        allowed = granted()
+        enabled = allowed && adapter.isEnabled
+        if (!allowed) error = "Berikan izin Bluetooth di setelan aplikasi untuk melanjutkan."
+    }
+    val enable = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        enabled = granted() && adapter.isEnabled
+    }
+    val visible = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode > 0 && granted() && adapter.isEnabled) start(null)
+        else error = "Izinkan perangkat terlihat untuk menerima."
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            allowed = granted()
+            enabled = allowed && runCatching { adapter.isEnabled }.getOrDefault(false)
+            if (!enabled && session?.finished == false) session?.cancel()
+            delay(1200)
+        }
+    }
+    Dialog(onDismissRequest = { mode = null }, properties = DialogProperties(usePlatformDefaultWidth = false,
+        dismissOnClickOutside = false, securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn)) {
+        Surface(Modifier.fillMaxSize(), color = Bg) {
+            Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("$page · Dhika", style = MaterialTheme.typography.headlineSmall)
+                val active = session
+                if (active == null) {
+                    val valid = validId.matches(id) && draft == id
+                    Text(if (valid) "✓ ID saya  @$id" else "1. Buat ID publik untuk dikenali perangkat lain.")
+                    OutlinedTextField(draft, { draft = it.take(12); error = "" }, singleLine = true,
+                        label = { Text("ID · 2–12 huruf, angka, _ atau -") })
+                    if (!valid) Button({ id = draft; prefs.edit().putString("id", id).apply() },
+                        enabled = validId.matches(draft)) { Text("Simpan ID") }
+                    Text(if (allowed) "✓ Izin perangkat tersedia" else "2. Izinkan akses perangkat sekitar.")
+                    if (!allowed) Button({ error = ""; permission.launch(permissions) }, enabled = valid) { Text("Beri izin") }
+                    Text(if (enabled) "✓ Bluetooth aktif" else "3. Nyalakan Bluetooth.")
+                    if (allowed && !enabled) Button({ enable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) },
+                        enabled = valid) { Text("Nyalakan Bluetooth") }
+                    if (error.isNotEmpty()) Text(error)
+                    if (enabled && valid) {
+                        Text("ID bisa sama. Cocokkan perangkat dan kode pemasangan Android di kedua ponsel.")
+                        if (receive) {
+                            Button({ error = ""; visible.launch(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
+                                .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120)) }) { Text("Terlihat selama 2 menit") }
+                        } else Radar(adapter) { start(it) }
+                    }
+                } else {
+                    Text("@$id · ${active.status}")
+                    if (!active.finished) {
+                        when {
+                            active.picking -> Selection(repo, active)
+                            active.preview.isNotEmpty() -> {
+                                Text(active.preview)
+                                Button({ active.consent.complete(true) }) { Text("Terima file") }
+                                OutlinedButton({ active.consent.complete(false) }) { Text("Tolak") }
+                            }
+                            active.ready -> {
+                                LinearProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxWidth())
+                                Button({ active.save.complete(true) }) { Text("Simpan ke brankas") }
+                            }
+                            active.progress > 0 -> {
+                                LinearProgressIndicator(progress = { active.progress / 100f }, modifier = Modifier.fillMaxWidth())
+                                Text("${active.progress}%")
+                            }
+                            else -> CircularProgressIndicator()
+                        }
+                    }
+                }
+                TextButton({ mode = null }) {
+                    Text(if (active?.ready == true) "Buang salinan sementara" else if (active?.finished == false) "Batalkan" else "Tutup")
+                }
+            }
+        }
+    }
+}

@@ -26,6 +26,24 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.privatevault.Screen
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntSize
+
+internal val dockClearance = 106.dp
 
 private val destinations = listOf(
     Triple(Screen.Home, "Beranda", Icons.Default.Home),
@@ -34,19 +52,77 @@ private val destinations = listOf(
     Triple(Screen.Settings, "Pengaturan", Icons.Default.Settings)
 )
 
+internal class DockFrost(val source: Modifier, val bounds: Modifier, val supported: Boolean)
+
 @Composable
-internal fun VaultNavigation(screen: Screen, select: (Screen) -> Unit, add: () -> Unit) {
-    Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
-        color = Card, shadowElevation = 6.dp) {
-        Row(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Card2, Card)))
-            .navigationBarsPadding().padding(horizontal = 4.dp, vertical = 6.dp).selectableGroup(),
+internal fun rememberDockFrost(): DockFrost {
+    if (android.os.Build.VERSION.SDK_INT < 31) return DockFrost(Modifier, Modifier, false)
+    val page = rememberGraphicsLayer()
+    val strip = rememberGraphicsLayer()
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    var dock by remember { mutableStateOf(Rect.Zero) }
+    val bounds = Modifier.onGloballyPositioned {
+        val pos = it.positionInRoot()
+        dock = Rect(pos.x, pos.y, pos.x + it.size.width, pos.y + it.size.height)
+    }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val radius = with(density) { 7.dp.toPx() }
+    val effect = remember(radius) { BlurEffect(radius, radius, TileMode.Clamp) }
+    val source = Modifier.onGloballyPositioned { origin = it.positionInRoot() }.drawWithContent {
+        if (dock.isEmpty || !drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
+            drawContent()
+            return@drawWithContent
+        }
+        page.record { this@drawWithContent.drawContent() }
+        drawLayer(page)
+        // Only filter a narrow strip. Include surrounding pixels so the rim has no hard seams.
+        val box = dock.translate(-origin)
+        val margin = radius * 2
+        val x = box.left - margin
+        val y = box.top - margin
+        strip.renderEffect = effect
+        strip.record(size = IntSize((box.width + 2 * margin).toInt(), (box.height + 2 * margin).toInt())) {
+            translate(-x, -y) { drawLayer(page) }
+        }
+        val pill = Path().apply { addRoundRect(RoundRect(box, CornerRadius(box.height / 2))) }
+        clipPath(pill) { translate(x, y) { drawLayer(strip) } }
+    }
+    return DockFrost(source, bounds, true)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) -> Unit, add: () -> Unit) {
+    var holiday by remember(screen) { mutableStateOf(false) }
+    if (holiday) {
+        ModalBottomSheet(
+            onDismissRequest = { holiday = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Bg
+        ) {
+            HolidayShelf { holiday = false }
+        }
+    }
+    val glass = if (!frost.supported) Brush.verticalGradient(listOf(Card.copy(.95f), Card2.copy(.89f), Card.copy(.93f)))
+    else Brush.verticalGradient(
+        0f to Card.copy(alpha = .88f),
+        .18f to Card2.copy(alpha = .64f),
+        .62f to Card.copy(alpha = if (nightMode) .67f else .60f),
+        1f to Card2.copy(alpha = .86f)
+    )
+    Surface(modifier = Modifier.navigationBarsPadding().padding(horizontal = 10.dp, vertical = 10.dp)
+        .then(frost.bounds)
+        .then(if (nightMode) Modifier.shadow(7.dp, CircleShape) else Modifier).background(glass, CircleShape)
+        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.9f), Color.White.copy(.32f), Accent.copy(.38f))), CircleShape),
+        shape = CircleShape, color = Color.Transparent) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 9.dp).selectableGroup(),
             verticalAlignment = Alignment.CenterVertically) {
             destinations.forEachIndexed { index, (page, label, icon) ->
                 if (index == 2) {
-                    Box(Modifier.size(56.dp).background(Card2, CircleShape), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(54.dp).background(Color.White.copy(.38f), CircleShape), contentAlignment = Alignment.Center) {
                         if (screen == Screen.Home || screen == Screen.RootFiles) {
                             IconButton(onClick = add, modifier = Modifier.size(48.dp)
-                                .shadow(5.dp, CircleShape)
+                                .then(if (nightMode) Modifier.shadow(5.dp, CircleShape) else Modifier)
                                 .background(Brush.verticalGradient(listOf(Color(0xFF66DEFF),
                                     Color(0xFF1386DD), Color(0xFF074BA4))), CircleShape)
                                 .border(1.dp, Color(0x88E1FAFF), CircleShape)) {
@@ -54,8 +130,13 @@ internal fun VaultNavigation(screen: Screen, select: (Screen) -> Unit, add: () -
                                 Icon(Icons.Default.Add, "Tambah file", Modifier.size(32.dp), tint = Color.White)
                             }
                         } else {
-                            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.example.privatevault.R.drawable.vault_mark),
-                                "Dhika App", Modifier.size(36.dp))
+                            IconButton(onClick = { holiday = true }, modifier = Modifier.size(50.dp)
+                                .then(if (nightMode) Modifier.shadow(5.dp, CircleShape) else Modifier).background(Brush.verticalGradient(listOf(
+                                    Color(0xFF376CF7), Color(0xFF102852))), CircleShape)
+                                .border(1.dp, Color.White.copy(.85f), CircleShape)) {
+                                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(
+                                    com.example.privatevault.R.drawable.vault_mark), "Buka sambutan liburan", Modifier.size(36.dp))
+                            }
                         }
                     }
                 }
@@ -65,8 +146,8 @@ internal fun VaultNavigation(screen: Screen, select: (Screen) -> Unit, add: () -
                     animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f),
                     label = "Tab lift"
                 )
-                val ink = if (active) Accent else Muted
-                Column(Modifier.weight(1f).clip(CircleShape).selectable(active, role = Role.Tab) { select(page) }
+                val ink = if (active) Accent else MaterialTheme.colorScheme.onSurface.copy(alpha = .88f)
+                Column(Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).selectable(active, role = Role.Tab) { select(page) }
                     .heightIn(min = 52.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
                     Icon(icon, null, tint = ink, modifier = Modifier.graphicsLayer {
@@ -74,7 +155,7 @@ internal fun VaultNavigation(screen: Screen, select: (Screen) -> Unit, add: () -
                         scaleY = scaleX
                         translationY = -3.dp.toPx() * emphasis
                     })
-                    Text(label, color = ink, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                    Text(if (page == Screen.Settings) "Setelan" else label, color = ink, style = MaterialTheme.typography.labelSmall, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }

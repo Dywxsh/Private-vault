@@ -85,6 +85,8 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
     var favorite by remember(safeFiles[pager.currentPage].file.absolutePath) { mutableStateOf(repo.isFav(safeFiles[pager.currentPage])) }
     val export = rememberExportUi(repo, onChanged, onStarted = onBack)
     val current = safeFiles[pager.currentPage]
+    var scrollComics by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var comicLocked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(pager.currentPage) { onPageChanged(safeFiles[pager.currentPage.coerceIn(0, safeFiles.lastIndex)]) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
@@ -134,8 +136,23 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
     )
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { safeFiles[it].file.absolutePath }) { page ->
+        HorizontalPager(state = pager, userScrollEnabled = !comicLocked || safeFiles[pager.settledPage].type != MediaType.COMIC, modifier = Modifier.fillMaxSize(), key = { safeFiles[it].file.absolutePath }) { page ->
             val f = safeFiles[page]
+            // Use the displayed sort order, skipping other media and other directories.
+            val neighbors = remember(safeFiles, page) {
+                fun adjacent(indices: IntProgression) = indices.firstOrNull { index ->
+                    val candidate = safeFiles[index]
+                    candidate.file.parentFile == f.file.parentFile && candidate.type == MediaType.COMIC
+                }
+                if (f.type == MediaType.COMIC)
+                    adjacent(page - 1 downTo 0) to adjacent(page + 1 until safeFiles.size)
+                else null to null
+            }
+            fun jump(target: Int) {
+                if (pager.settledPage == page && !pager.isScrollInProgress) {
+                    scope.launch { pager.scrollToPage(target) }
+                }
+            }
             key(f.file.absolutePath) {
                 // first = sudah selesai dicoba, second = file hasil dekripsi (null jika gagal)
                 val opened by produceState<Pair<Boolean, File?>>(false to null, f.file.absolutePath) {
@@ -152,6 +169,10 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
                             controlsVisible = controlsVisible, onControlsChange = { controlsVisible = it },
                             landscape = landscape, onToggleOrientation = toggleOrientation)
                         MediaType.COMIC -> CbzReader(plain,
+                            previous = neighbors.first?.let { index -> { jump(index) } },
+                            next = neighbors.second?.let { index -> { jump(index) } },
+                            verticalMode = scrollComics, setVertical = { scrollComics = it },
+                            locked = comicLocked, toggleLock = { comicLocked = !comicLocked },
                             onInteraction = { controlsVisible = false },
                             controlsVisible = controlsVisible,
                             onToggleControls = { controlsVisible = !controlsVisible },
@@ -654,6 +675,12 @@ class CbzBook(val dir: File, val pages: List<CbzPageInfo>, private val source: F
 @Composable
 fun CbzReader(
     file: File,
+    previous: (() -> Unit)?,
+    next: (() -> Unit)?,
+    verticalMode: Boolean,
+    setVertical: (Boolean) -> Unit,
+    locked: Boolean = false,
+    toggleLock: (() -> Unit)? = null,
     fullscreen: Boolean = false,
     onInteraction: () -> Unit = {},
     controlsVisible: Boolean = true,
@@ -685,7 +712,7 @@ fun CbzReader(
     }
     when {
         ready != null && ready.pages.isNotEmpty() ->
-            CbzReaderContent(file, ready, fullscreen, onInteraction, controlsVisible, onToggleControls, onSetCover)
+            CbzReaderContent(file, ready, previous, next, verticalMode, setVertical, locked, toggleLock, fullscreen, onInteraction, controlsVisible, onToggleControls, onSetCover)
         finished -> Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
             Text("CBZ tidak berisi gambar atau arsip tidak dapat dibaca", color = Color.White)
         }
@@ -703,6 +730,12 @@ fun CbzReader(
 private fun CbzReaderContent(
     file: File,
     book: CbzBook,
+    previous: (() -> Unit)?,
+    next: (() -> Unit)?,
+    verticalMode: Boolean,
+    setVertical: (Boolean) -> Unit,
+    locked: Boolean,
+    toggleLock: (() -> Unit)?,
     fullscreen: Boolean,
     onInteraction: () -> Unit,
     controlsVisible: Boolean,
@@ -711,7 +744,6 @@ private fun CbzReaderContent(
 ) {
     var coverCandidate by remember(file) { mutableStateOf<String?>(null) }
     val names = remember(book) { book.pages.map { it.name } }
-    var verticalMode by remember(file) { mutableStateOf(false) }
     val pager = rememberPagerState { names.size }
     val verticalListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -815,8 +847,16 @@ private fun CbzReaderContent(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                FilterChip(selected = !verticalMode, onClick = { verticalMode = false }, label = { Text("Halaman") })
-                FilterChip(selected = verticalMode, onClick = { verticalMode = true }, label = { Text("Gulir panjang") })
+                val contrast = FilterChipDefaults.filterChipColors(
+                    containerColor = Color(0xFF26384D), labelColor = Color.White,
+                    selectedContainerColor = Color(0xFF91DEFF), selectedLabelColor = Color(0xFF072238))
+                if (toggleLock != null) IconButton(onClick = toggleLock, modifier = Modifier.size(40.dp)) {
+                    Icon(if (locked) Icons.Default.Lock else Icons.Default.LockOpen,
+                        if (locked) "Buka kunci perpindahan file" else "Kunci perpindahan file",
+                        tint = if (locked) Color(0xFFFFD574) else Color.White)
+                }
+                FilterChip(selected = !verticalMode, onClick = { setVertical(false) }, colors = contrast, label = { Text("Geser") })
+                FilterChip(selected = verticalMode, onClick = { setVertical(true) }, colors = contrast, label = { Text("Gulir") })
                 IconButton(onClick = { coverCandidate = names[currentIndex.coerceIn(0, names.lastIndex)] }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.AddPhotoAlternate, "Jadikan sampul", tint = Color.White)
                 }
@@ -828,10 +868,9 @@ private fun CbzReaderContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                IconButton(onClick = {
-                    if (verticalMode) scope.launch { verticalListState.animateScrollToItem((currentIndex - 1).coerceAtLeast(0)) }
-                    else scope.launch { pager.animateScrollToPage((currentIndex - 1).coerceAtLeast(0)) }
-                }, enabled = currentIndex > 0) { Icon(Icons.Default.SkipPrevious, null, tint = Color.White) }
+                IconButton(onClick = { previous?.invoke() }, enabled = previous != null) {
+                    Icon(Icons.Default.SkipPrevious, "Komik sebelumnya", tint = Color.White.copy(alpha = if (previous == null) .32f else 1f))
+                }
                 Text("${currentIndex + 1}", color = Color.White)
                 Slider(
                     value = currentIndex.toFloat(),
@@ -845,10 +884,9 @@ private fun CbzReaderContent(
                     colors = SliderDefaults.colors(thumbColor = Color(0xFFB8CBFF), activeTrackColor = Color(0xFF1D69D8), inactiveTrackColor = Color(0xFF667085))
                 )
                 Text("${names.size}", color = Color.White)
-                IconButton(onClick = {
-                    if (verticalMode) scope.launch { verticalListState.animateScrollToItem((currentIndex + 1).coerceAtMost(names.lastIndex)) }
-                    else scope.launch { pager.animateScrollToPage((currentIndex + 1).coerceAtMost(names.lastIndex)) }
-                }, enabled = currentIndex < names.lastIndex) { Icon(Icons.Default.SkipNext, null, tint = Color.White) }
+                IconButton(onClick = { next?.invoke() }, enabled = next != null) {
+                    Icon(Icons.Default.SkipNext, "Komik berikutnya", tint = Color.White.copy(alpha = if (next == null) .32f else 1f))
+                }
             }
         } }
     }

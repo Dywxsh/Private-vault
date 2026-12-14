@@ -13,7 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import java.time.LocalTime
+import java.time.LocalDateTime
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,17 +73,40 @@ internal fun HomeGreeting(onTrash: () -> Unit) {
             value = currentGreeting()
         }
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 76.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(greeting, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold)
-        FilledTonalIconButton(onClick = onTrash) { Icon(Icons.Default.DeleteOutline, "Sampah") }
+    Column {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(18.dp)) {
+            val wire = androidx.compose.ui.graphics.Path()
+            fun drop(x: Float) = 2.dp.toPx() + 8.dp.toPx() * kotlin.math.sin(x * Math.PI).toFloat()
+            wire.moveTo(0f, drop(0f))
+            for (i in 1..40) wire.lineTo(size.width * i / 40f, drop(i / 40f))
+            drawPath(wire, Color(0xFF507666), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+            val colors = listOf(Color(0xFFFFC75C), Color(0xFFE46060), Color(0xFF34BE9A))
+            repeat(11) { i ->
+                val x = (i + 0.5f) / 11
+                val point = androidx.compose.ui.geometry.Offset(size.width * x, drop(x) + 2.dp.toPx())
+                val light = colors[i % colors.size]
+                drawCircle(Brush.radialGradient(listOf(light.copy(.48f), Color.Transparent), point, 7.dp.toPx()), 7.dp.toPx(), point)
+                drawCircle(light, 2.6.dp.toPx(), point)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 76.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(greeting, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold)
+            FilledTonalIconButton(onClick = onTrash) { Icon(Icons.Default.DeleteOutline, "Sampah") }
+        }
     }
 }
 
-private fun currentGreeting() = when (LocalTime.now().hour) {
-    in 4..10 -> "Selamat pagi"
-    in 11..14 -> "Selamat siang"
-    in 15..17 -> "Selamat sore"
-    else -> "Selamat malam"
+internal fun currentGreeting(now: LocalDateTime = LocalDateTime.now()): String {
+    if (now.monthValue == 12) {
+        if (now.dayOfMonth == 25) return "Selamat Hari Natal"
+        if (now.dayOfMonth == 30) return "Selamat Tahun Baru"
+    }
+    return when (now.hour) {
+        in 4..10 -> "Selamat pagi"
+        in 11..14 -> "Selamat siang"
+        in 15..17 -> "Selamat sore"
+        else -> "Selamat malam"
+    }
 }

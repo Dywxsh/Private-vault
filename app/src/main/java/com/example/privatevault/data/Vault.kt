@@ -59,6 +59,30 @@ class VaultRepository(private val ctx: Context) {
     }
 
     private fun enc(f: File) = EncryptedFile.Builder(ctx, f, master, EncryptedFile.FileEncryptionScheme.AES256_GCM_HKDF_4KB).build()
+    internal fun shareInput(item: VaultFile): InputStream {
+        val parent = item.file.parentFile ?: throw IOException()
+        require(parent == root || (parent.parentFile == root && !parent.name.startsWith(".")))
+        require(item.type != null && item.file.isFile)
+        return enc(item.file).openFileInput()
+    }
+
+    // EncryptedFile authenticates the basename. Move the whole directory, never rename a sealed file.
+    internal fun stageIncoming(): File =
+        java.nio.file.Files.createTempDirectory(ctx.cacheDir.toPath(), "dhika-inbox-").toFile()
+
+    internal fun incomingOutput(stage: File, name: String): OutputStream {
+        require(stage.parentFile == ctx.cacheDir && stage.name.startsWith("dhika-inbox-"))
+        require(name == File(name).name && !name.startsWith(".") && VaultFile(File(name)).type != null)
+        return enc(unique(stage, name)).openFileOutput()
+    }
+
+    internal fun acceptIncoming(stage: File): String {
+        require(stage.parentFile == ctx.cacheDir && stage.name.startsWith("dhika-inbox-"))
+        val target = File(root, "Diterima " + System.currentTimeMillis())
+        check(!target.exists() && stage.renameTo(target))
+        return target.name
+    }
+
     private fun encryptFrom(plain: File, dest: File): Long =
         enc(dest).openFileOutput().use { output ->
             plain.inputStream().use { input -> input.copyTo(output, 64 * 1024) }
