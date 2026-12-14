@@ -134,7 +134,11 @@ class MainActivity : FragmentActivity() {
                         LaunchedEffect(screen) {
                             if (rootTab) entry.animateTo(1f, androidx.compose.animation.core.tween(210))
                         }
-                        Box(Modifier.fillMaxSize().padding(outerPadding).skyBackdrop().graphicsLayer {
+                        // Keep the dock over the scrolling viewport. Only the last item needs clearance.
+                        val viewport = if (rootTab) Modifier.padding(top = outerPadding.calculateTopPadding())
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                        else Modifier.padding(outerPadding)
+                        Box(Modifier.fillMaxSize().then(viewport).skyBackdrop().graphicsLayer {
                             alpha = 0.72f + 0.28f * entry.value
                         }) {
                             when (val s = screen) {
