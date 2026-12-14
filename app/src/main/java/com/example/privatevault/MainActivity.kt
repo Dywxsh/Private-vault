@@ -122,10 +122,11 @@ class MainActivity : FragmentActivity() {
                     val homeScroll = androidx.compose.foundation.lazy.rememberLazyListState()
                     var requestImport by remember { mutableStateOf(false) }
                     val rootTab = screen == Screen.Home || screen == Screen.RootFiles || screen == Screen.Fav || screen == Screen.Settings
+                    val frost = if (rootTab) rememberDockFrost() else null
                     Scaffold(
                         containerColor = Bg,
                         bottomBar = {
-                            if (rootTab) VaultNavigation(screen, { requestImport = false; screen = it }) {
+                            if (frost != null) VaultNavigation(frost, screen, { requestImport = false; screen = it }) {
                                 requestImport = true
                             }
                         }
@@ -138,7 +139,7 @@ class MainActivity : FragmentActivity() {
                         val viewport = if (rootTab) Modifier.padding(top = outerPadding.calculateTopPadding())
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                         else Modifier.padding(outerPadding)
-                        Box(Modifier.fillMaxSize().then(viewport).skyBackdrop().graphicsLayer {
+                        Box(Modifier.fillMaxSize().then(frost?.source ?: Modifier).then(viewport).skyBackdrop().graphicsLayer {
                             alpha = 0.72f + 0.28f * entry.value
                         }) {
                             when (val s = screen) {
