@@ -26,6 +26,22 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.privatevault.Screen
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntSize
 
 internal val dockClearance = 106.dp
 
@@ -36,9 +52,47 @@ private val destinations = listOf(
     Triple(Screen.Settings, "Pengaturan", Icons.Default.Settings)
 )
 
+internal class DockFrost(val source: Modifier, val bounds: Modifier, val supported: Boolean)
+
+@Composable
+internal fun rememberDockFrost(): DockFrost {
+    if (android.os.Build.VERSION.SDK_INT < 31) return DockFrost(Modifier, Modifier, false)
+    val page = rememberGraphicsLayer()
+    val strip = rememberGraphicsLayer()
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    var dock by remember { mutableStateOf(Rect.Zero) }
+    val bounds = Modifier.onGloballyPositioned {
+        val pos = it.positionInRoot()
+        dock = Rect(pos.x, pos.y, pos.x + it.size.width, pos.y + it.size.height)
+    }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val radius = with(density) { 7.dp.toPx() }
+    val effect = remember(radius) { BlurEffect(radius, radius, TileMode.Clamp) }
+    val source = Modifier.onGloballyPositioned { origin = it.positionInRoot() }.drawWithContent {
+        if (dock.isEmpty || !drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
+            drawContent()
+            return@drawWithContent
+        }
+        page.record { this@drawWithContent.drawContent() }
+        drawLayer(page)
+        // Only filter a narrow strip. Include surrounding pixels so the rim has no hard seams.
+        val box = dock.translate(-origin)
+        val margin = radius * 2
+        val x = box.left - margin
+        val y = box.top - margin
+        strip.renderEffect = effect
+        strip.record(size = IntSize((box.width + 2 * margin).toInt(), (box.height + 2 * margin).toInt())) {
+            translate(-x, -y) { drawLayer(page) }
+        }
+        val pill = Path().apply { addRoundRect(RoundRect(box, CornerRadius(box.height / 2))) }
+        clipPath(pill) { translate(x, y) { drawLayer(strip) } }
+    }
+    return DockFrost(source, bounds, true)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun VaultNavigation(screen: Screen, select: (Screen) -> Unit, add: () -> Unit) {
+internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) -> Unit, add: () -> Unit) {
     var holiday by remember(screen) { mutableStateOf(false) }
     if (holiday) {
         ModalBottomSheet(
@@ -49,13 +103,15 @@ internal fun VaultNavigation(screen: Screen, select: (Screen) -> Unit, add: () -
             HolidayShelf { holiday = false }
         }
     }
-    val glass = Brush.verticalGradient(
+    val glass = if (!frost.supported) Brush.verticalGradient(listOf(Card.copy(.95f), Card2.copy(.89f), Card.copy(.93f)))
+    else Brush.verticalGradient(
         0f to Card.copy(alpha = .88f),
-        .18f to Card2.copy(alpha = .74f),
-        .62f to Card.copy(alpha = if (nightMode) .76f else .70f),
+        .18f to Card2.copy(alpha = .64f),
+        .62f to Card.copy(alpha = if (nightMode) .67f else .60f),
         1f to Card2.copy(alpha = .86f)
     )
     Surface(modifier = Modifier.navigationBarsPadding().padding(horizontal = 10.dp, vertical = 10.dp)
+        .then(frost.bounds)
         .then(if (nightMode) Modifier.shadow(7.dp, CircleShape) else Modifier).background(glass, CircleShape)
         .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.9f), Color.White.copy(.32f), Accent.copy(.38f))), CircleShape),
         shape = CircleShape, color = Color.Transparent) {
