@@ -34,16 +34,29 @@ private val destinations = listOf(
     Triple(Screen.Settings, "Pengaturan", Icons.Default.Settings)
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun VaultNavigation(screen: Screen, select: (Screen) -> Unit, add: () -> Unit) {
-    Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
-        color = Card, shadowElevation = 6.dp) {
-        Row(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Card2, Card)))
-            .navigationBarsPadding().padding(horizontal = 4.dp, vertical = 6.dp).selectableGroup(),
+    var holiday by remember(screen) { mutableStateOf(false) }
+    if (holiday) {
+        ModalBottomSheet(
+            onDismissRequest = { holiday = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Bg
+        ) {
+            HolidayShelf { holiday = false }
+        }
+    }
+    val glass = Brush.verticalGradient(listOf(Card.copy(.92f), Card2.copy(.56f), Card.copy(.84f)))
+    Surface(modifier = Modifier.navigationBarsPadding().padding(horizontal = 10.dp, vertical = 9.dp)
+        .shadow(7.dp, CircleShape).background(glass, CircleShape)
+        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.85f), Line.copy(.55f))), CircleShape),
+        shape = CircleShape, color = Color.Transparent) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp).selectableGroup(),
             verticalAlignment = Alignment.CenterVertically) {
             destinations.forEachIndexed { index, (page, label, icon) ->
                 if (index == 2) {
-                    Box(Modifier.size(56.dp).background(Card2, CircleShape), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(54.dp).background(Color.White.copy(.38f), CircleShape), contentAlignment = Alignment.Center) {
                         if (screen == Screen.Home || screen == Screen.RootFiles) {
                             IconButton(onClick = add, modifier = Modifier.size(48.dp)
                                 .shadow(5.dp, CircleShape)
@@ -54,8 +67,13 @@ internal fun VaultNavigation(screen: Screen, select: (Screen) -> Unit, add: () -
                                 Icon(Icons.Default.Add, "Tambah file", Modifier.size(32.dp), tint = Color.White)
                             }
                         } else {
-                            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.example.privatevault.R.drawable.vault_mark),
-                                "Dhika App", Modifier.size(36.dp))
+                            IconButton(onClick = { holiday = true }, modifier = Modifier.size(50.dp)
+                                .shadow(5.dp, CircleShape).background(Brush.verticalGradient(listOf(
+                                    Color(0xFF376CF7), Color(0xFF102852))), CircleShape)
+                                .border(1.dp, Color.White.copy(.85f), CircleShape)) {
+                                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(
+                                    com.example.privatevault.R.drawable.vault_mark), "Buka sambutan liburan", Modifier.size(36.dp))
+                            }
                         }
                     }
                 }
@@ -66,7 +84,7 @@ internal fun VaultNavigation(screen: Screen, select: (Screen) -> Unit, add: () -
                     label = "Tab lift"
                 )
                 val ink = if (active) Accent else Muted
-                Column(Modifier.weight(1f).clip(CircleShape).selectable(active, role = Role.Tab) { select(page) }
+                Column(Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).selectable(active, role = Role.Tab) { select(page) }
                     .heightIn(min = 52.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
                     Icon(icon, null, tint = ink, modifier = Modifier.graphicsLayer {
@@ -74,7 +92,7 @@ internal fun VaultNavigation(screen: Screen, select: (Screen) -> Unit, add: () -
                         scaleY = scaleX
                         translationY = -3.dp.toPx() * emphasis
                     })
-                    Text(label, color = ink, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                    Text(if (page == Screen.Settings) "Setelan" else label, color = ink, style = MaterialTheme.typography.labelSmall, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
