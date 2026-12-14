@@ -635,7 +635,19 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
             item(key = "folders-heading", contentType = "heading") {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Folder saya", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = { newDialog = true }) { Icon(Icons.Default.Add, null); Text("Buat folder") }
+                    if (folders.isNotEmpty()) TextButton(onClick = { newDialog = true }) { Icon(Icons.Default.Add, null); Text("Buat folder") }
+                }
+            }
+            if (home != null && folders.isEmpty()) item(key = "first-folder") {
+                Box(Modifier.fillMaxWidth()) {
+                    Column(Modifier.width(152.dp).glassSurface(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(18.dp)).clickable { newDialog = true },
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.fillMaxWidth().height(104.dp).background(Accent.copy(.12f)), Alignment.Center) {
+                            Icon(Icons.Default.Add, null, Modifier.size(40.dp), tint = Accent)
+                        }
+                        Text("Buat folder", Modifier.padding(vertical = 8.dp), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
             if (folders.isNotEmpty()) item(key = "folder-strip", contentType = "folder-strip") {
@@ -1073,7 +1085,7 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
                     ctx.getSharedPreferences("appearance", 0).edit().putBoolean("dark", it).apply()
                 })
             }
-            NearbySharePanel()
+            NearbySharePanel(repo, onChanged)
             Text("Keamanan", color = Muted, fontWeight = FontWeight.SemiBold)
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card).clickable { pinDlg = true }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Lock, null, tint = Accent); Spacer(Modifier.width(12.dp)); Text("Ubah PIN", Modifier.weight(1f)); Icon(Icons.Default.ChevronRight, null, tint = Muted)
