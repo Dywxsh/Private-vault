@@ -90,7 +90,7 @@ private fun holidayArt(shelf: Boolean): androidx.compose.ui.graphics.ImageBitmap
 internal fun PeekingSanta() {
     val art = holidayArt(false)
     // The mittens extend below the measured edge and sit above the PIN card.
-    androidx.compose.foundation.Canvas(Modifier.width(174.dp).height(100.dp).zIndex(1f)) {
+    androidx.compose.foundation.Canvas(Modifier.width(174.dp).height(108.dp).zIndex(1f)) {
         if (art == null) return@Canvas
         val k = size.width / 736f
         withTransform({ translate(0f, size.height - 565f * k); scale(k, k, Offset.Zero) }) {
@@ -98,9 +98,13 @@ internal fun PeekingSanta() {
                 moveTo(55f,565f)
                 cubicTo(74f,525f,115f,499f,161f,505f)
                 cubicTo(126f,456f,130f,388f,184f,345f)
-                lineTo(140f,320f); lineTo(166f,230f); lineTo(246f,250f)
-                cubicTo(388f,80f,574f,200f,606f,410f)
-                cubicTo(703f,396f,716f,516f,631f,526f)
+                cubicTo(155f,325f,141f,309f,142f,284f)
+                cubicTo(143f,266f,155f,251f,171f,249f)
+                cubicTo(173f,219f,192f,220f,209f,239f)
+                cubicTo(229f,236f,243f,250f,259f,257f)
+                cubicTo(305f,222f,332f,157f,399f,169f)
+                cubicTo(515f,184f,587f,316f,607f,403f)
+                cubicTo(690f,395f,722f,506f,631f,526f)
                 lineTo(673f,565f); lineTo(653f,565f)
                 cubicTo(651f,636f,534f,641f,528f,565f)
                 lineTo(198f,565f)
