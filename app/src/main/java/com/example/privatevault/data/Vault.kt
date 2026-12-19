@@ -1,5 +1,7 @@
 package com.example.privatevault.data
 
+import com.example.privatevault.BuildConfig
+
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -170,6 +172,54 @@ class VaultRepository(private val ctx: Context) {
         thumbMem.evictAll()
         return true
     }
+    /**
+     * Ganti nama beberapa file mengikuti urutan pilihan pengguna.
+     * File terenkripsi harus dienkripsi ulang karena EncryptedFile mengautentikasi basename.
+     */
+    fun renameFiles(files: List<VaultFile>, baseName: String): Int {
+        val safeBase = baseName.trim().map { ch ->
+            if (ch.code == 92 || ch.code == 34 || ch.code < 32 || ch in listOf('/', ':', '*', '?', '<', '>', '|')) '_' else ch
+        }.joinToString("").trim().trimEnd('.')
+        if (safeBase.isBlank() || safeBase == "." || safeBase == ".." || safeBase.startsWith(".")) return 0
+        var renamed = 0
+        files.distinctBy { it.file.absolutePath }.forEachIndexed { index, item ->
+            val source = item.file
+            val parent = source.parentFile ?: return@forEachIndexed
+            val inVault = parent == root || (parent.parentFile == root && !parent.name.startsWith("."))
+            if (!inVault || !source.isFile || item.type == null) return@forEachIndexed
+            val extension = source.extension
+            val targetName = "$safeBase(\${index + 1})" + if (extension.isNotBlank()) ".$extension" else ""
+            if (source.name == targetName) return@forEachIndexed
+            val target = unique(parent, targetName)
+            if (!reencryptFile(source, target)) return@forEachIndexed
+            if (!source.delete()) {
+                target.delete()
+                return@forEachIndexed
+            }
+
+            val oldThumb = thumbFile(source)
+            if (oldThumb.isFile) {
+                val newThumb = thumbFile(target)
+                reencryptFile(oldThumb, newThumb)
+                oldThumb.delete()
+            }
+            val oldNone = noneMarker(source)
+            if (oldNone.isFile) oldNone.renameTo(noneMarker(target))
+
+            val cover = coverOf(item)
+            setCoverEntry(source, null)
+            if (cover != null) setCoverEntry(target, cover)
+            relocateTags(source, target)
+            val favorites = prefs.getStringSet("fav", emptySet()).orEmpty()
+            if (source.absolutePath in favorites) {
+                prefs.edit { putStringSet("fav", favorites - source.absolutePath + target.absolutePath) }
+            }
+            thumbMem.remove(source.absolutePath)
+            renamed++
+        }
+        return renamed
+    }
+
     fun deleteFolder(f: File): Boolean {
         if (f.parentFile != root || !f.isDirectory || f.name == ".trash") return false
         files(f).forEach(::delete)
@@ -403,8 +453,8 @@ class VaultRepository(private val ctx: Context) {
     fun exportToDownloads(files: List<VaultFile>, move: Boolean, shouldContinue: () -> Boolean = { true }, onProgress: (Int, Int, String) -> Unit = { _, _, _ -> }): ExportResult {
         var exported = 0
         var failed = 0
-        val relativePath = Environment.DIRECTORY_DOWNLOADS + "/Dhika App/"
-        val legacyDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Dhika App")
+        val relativePath = Environment.DIRECTORY_DOWNLOADS + "/${BuildConfig.APP_BRAND}/"
+        val legacyDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), BuildConfig.APP_BRAND)
         files.forEachIndexed { index, item ->
             if (!shouldContinue()) return@forEachIndexed
             onProgress(index, files.size, item.name)
@@ -434,7 +484,7 @@ class VaultRepository(private val ctx: Context) {
                         throw IOException("Tidak dapat menyelesaikan file tujuan")
 
                 } else {
-                    if (!legacyDir.exists() && !legacyDir.mkdirs()) throw IOException("Tidak dapat membuat folder Downloads/Dhika App")
+                    if (!legacyDir.exists() && !legacyDir.mkdirs()) throw IOException("Tidak dapat membuat folder Downloads/${BuildConfig.APP_BRAND}")
                     legacyTarget = unique(legacyDir, item.name)
                     legacyTemp = File(legacyDir, ".${legacyTarget.name}.${System.nanoTime()}.pending")
                     val copied = legacyTemp!!.outputStream().use { out ->
