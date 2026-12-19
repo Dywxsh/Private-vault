@@ -861,8 +861,8 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
     var batchName by remember { mutableStateOf("") }
     var sortSpec by remember(tabKey) { mutableStateOf(SortSpec.decode(repo.sortSpecFor(tabKey))) }
     // Menu "Gambar" kini menampilkan semua jenis media (foto, video, komik) lewat tab, bukan hanya foto.
-    val loaded by produceState<List<VaultFile>?>(catalog.lists[tabKey], catalog, tabKey) {
-        value = catalog.lists[tabKey] ?: withContext(Dispatchers.IO) {
+    val loaded by produceState<List<VaultFile>?>(catalog.lists[tabKey], catalog, tabKey, version) {
+        value = (if (rootFiles) null else catalog.lists[tabKey]) ?: withContext(Dispatchers.IO) {
             if (rootFiles) repo.allFiles() else if (folder == null) repo.favorites() else repo.files(folder)
         }.also { if (rootFiles || folder == null) catalog.lists[tabKey] = it }
     }
