@@ -98,8 +98,9 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
         ModalBottomSheet(
             onDismissRequest = { holiday = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Bg
+            containerColor = Bg.copy(.89f)
         ) {
+            FrostWindow()
             HolidayShelf { holiday = false }
         }
     }
