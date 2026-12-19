@@ -326,10 +326,10 @@ internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit) {
     var mode by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth().background(Card, MaterialTheme.shapes.medium).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Berbagi Bluetooth · Beta", style = MaterialTheme.typography.titleMedium)
+        Text(when (uiLanguage) { "en" -> "Bluetooth sharing · Beta"; "es" -> "Compartir por Bluetooth · Beta"; "de" -> "Bluetooth-Freigabe · Beta"; else -> "Berbagi Bluetooth · Beta" }, style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button({ mode = "Kirim" }, Modifier.weight(1f)) { Text("Kirim") }
-            OutlinedButton({ mode = "Terima" }, Modifier.weight(1f)) { Text("Terima") }
+            Button({ mode = "Kirim" }, Modifier.weight(1f)) { Text(tr("Kirim")) }
+            OutlinedButton({ mode = "Terima" }, Modifier.weight(1f)) { Text(tr("Terima")) }
         }
     }
     val page = mode ?: return
@@ -337,7 +337,7 @@ internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit) {
     val adapter = remember { ctx.getSystemService(BluetoothManager::class.java)?.adapter }
     if (adapter == null) {
         VaultDialog(onDismissRequest = { mode = null }, title = { Text("Bluetooth tidak tersedia") },
-            confirmButton = { TextButton({ mode = null }) { Text("Tutup") } })
+            confirmButton = { TextButton({ mode = null }) { Text(tr("Tutup")) } })
         return
     }
     val receive = page == "Terima"
@@ -404,10 +404,10 @@ internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit) {
     Dialog(onDismissRequest = { mode = null }, properties = DialogProperties(usePlatformDefaultWidth = false,
         dismissOnClickOutside = false, securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn)) {
         FrostWindow()
-        Surface(Modifier.fillMaxSize(), color = Bg.copy(.92f)) {
+        Surface(Modifier.fillMaxSize(), color = glassTint) {
             Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("$page · Dhika", style = MaterialTheme.typography.headlineSmall)
+                Text("${tr(page)} · Dhika", style = MaterialTheme.typography.headlineSmall)
                 val active = session
                 if (active == null) {
                     val valid = validId.matches(id) && draft == id
