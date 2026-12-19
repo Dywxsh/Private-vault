@@ -113,6 +113,7 @@ fun SearchScreen(
     version: Int,
     onBack: () -> Unit,
     onChanged: () -> Unit,
+    onFolder: (java.io.File) -> Unit,
     onFile: (VaultFile, List<VaultFile>) -> Unit
 ) {
     val focusRequester = remember { FocusRequester() }
@@ -125,6 +126,14 @@ fun SearchScreen(
         state.cachedAll = value
     }
     val query = state.query.trim()
+    val dirs by produceState<List<java.io.File>>(emptyList(), version) {
+        value = withContext(Dispatchers.IO) { repo.folders() }
+    }
+    val groups = remember(all) { all.groupBy { it.file.parentFile } }
+    val folders = remember(dirs, query, state.filter) {
+        if (query.isBlank() || state.filter != null) emptyList()
+        else dirs.filter { it.name.contains(query, ignoreCase = true) }
+    }
     val tags by produceState<Map<String, String>>(emptyMap(), version) {
         value = withContext(Dispatchers.IO) { repo.tagIndex() }
     }
@@ -151,7 +160,7 @@ fun SearchScreen(
         if (index >= 0) {
             snapshotFlow { gridState.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
             val visible = gridState.layoutInfo.visibleItemsInfo.map { it.index }
-            if (index !in visible) gridState.scrollToItem(index)
+            if (index !in visible) gridState.scrollToItem(index + folders.size)
         }
         state.lastViewedPath = null
     }
@@ -160,28 +169,32 @@ fun SearchScreen(
     }
 
     val sel = remember { mutableStateListOf<VaultFile>() }
+    var keepSelection by remember { mutableStateOf(false) }
+    val selecting = keepSelection || sel.isNotEmpty()
+    LaunchedEffect(sel.size) { if (sel.isNotEmpty()) keepSelection = false }
     var editingTags by remember { mutableStateOf(false) }
     if (editingTags) TagEditor(repo, sel, { editingTags = false }) { editingTags = false; sel.clear(); onChanged() }
     var selMenu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    BackHandler(enabled = sel.isNotEmpty()) { sel.clear() }
+    BackHandler(enabled = selecting) { keepSelection = false; sel.clear() }
     LaunchedEffect(results) { sel.removeAll { f -> results.none { it.file == f.file } } }
 
     Scaffold(
         containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
-            if (sel.isNotEmpty()) {
+            if (selecting) {
                 TopAppBar(
                     title = { Text("${sel.size} ${tr("dipilih")}") },
-                    navigationIcon = { IconButton({ sel.clear() }) { Icon(Icons.Default.Close, "Batal pilih") } },
+                    navigationIcon = { IconButton({ keepSelection = false; sel.clear() }) { Icon(Icons.Default.Close, "Batal pilih") } },
                     actions = {
                         IconButton({ val allSelected = sel.size == results.size && sel.toSet().containsAll(results)
                         sel.clear()
+                        keepSelection = allSelected
                         if (!allSelected) sel.addAll(results)
                     }) { ChecklistIcon(sel.size == results.size) }
-                        IconButton({ sel.forEach { repo.setFav(it, true) }; sel.clear(); onChanged() }) { Icon(Icons.Default.Favorite, tr("Favorit")) }
+                        IconButton(enabled = sel.isNotEmpty(), onClick = { sel.forEach { repo.setFav(it, true) }; sel.clear(); onChanged() }) { Icon(Icons.Default.Favorite, tr("Favorit")) }
                         Box {
-                            FilledTonalIconButton({ selMenu = true }) { Icon(Icons.Default.MoreVert, "Tindakan lain") }
+                            FilledTonalIconButton(enabled = sel.isNotEmpty(), onClick = { selMenu = true }) { Icon(Icons.Default.MoreVert, "Tindakan lain") }
                             GlassActions(selMenu, { selMenu = false }) {
                             DropdownMenuItem(text = { Text(tr("Kelola tag")) }, leadingIcon = { Icon(Icons.Default.Label, null) },
                                 onClick = { selMenu = false; editingTags = true })
@@ -229,23 +242,28 @@ fun SearchScreen(
             }
             when {
                 query.isEmpty() -> SearchHint(tr("Ketik untuk mencari"), tr("Cari nama file, folder, atau tag. Pilih beberapa foto lalu buka Kelola tag untuk menandainya sekaligus."))
-                results.isEmpty() -> SearchHint(tr("Tidak ada hasil"), "Tidak ada file yang cocok dengan “$query”. Coba kata lain atau ubah filter jenis.")
+                results.isEmpty() && folders.isEmpty() -> SearchHint(tr("Tidak ada hasil"), "Tidak ada file yang cocok dengan “$query”. Coba kata lain atau ubah filter jenis.")
                 else -> {
-                    Text("${results.size} ${tr("hasil")}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+                    Text("${results.size + (if (selecting) 0 else folders.size)} ${tr("hasil")}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         LazyVerticalGrid(
                             state = gridState, columns = GridCells.Adaptive(minSize = 104.dp), modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(start = 10.dp, top = 4.dp, end = 10.dp, bottom = 24.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            if (!selecting) items(folders, key = { "dir:" + it.absolutePath },
+                                span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { dir ->
+                                val files = groups[dir].orEmpty()
+                                FolderLine(repo, dir, files.firstOrNull(), files.size) { focusManager.clearFocus(); onFolder(dir) }
+                            }
                             items(results, key = { it.file.absolutePath }) { f ->
                                 Column {
                                     Thumb(repo, f,
-                                        selected = if (sel.isNotEmpty()) sel.contains(f) else null,
+                                        selected = if (selecting) sel.contains(f) else null,
                                         onToggle = { if (sel.contains(f)) sel.remove(f) else sel.add(f) },
                                         onLongClick = { if (!sel.contains(f)) sel.add(f) }
                                     ) {
-                                        if (sel.isNotEmpty()) {
+                                        if (selecting) {
                                             if (sel.contains(f)) sel.remove(f) else sel.add(f)
                                         } else {
                                             focusManager.clearFocus()
