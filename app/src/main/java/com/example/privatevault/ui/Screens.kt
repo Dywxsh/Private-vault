@@ -1059,7 +1059,7 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
                     val renamed = withContext(Dispatchers.IO) { repo.renameFiles(chosen, requested) }
                     sel.clear()
                     onChanged()
-                    android.widget.Toast.makeText(ctx, "$renamed dari \${chosen.size} file berhasil diganti namanya", android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(ctx, "$renamed dari " + chosen.size + " file berhasil diganti namanya", android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         } },
