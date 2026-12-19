@@ -46,8 +46,9 @@ class MainActivity : FragmentActivity() {
         loadLanguage(this)
         // Blokir screenshot & thumbnail di recent apps
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-        val repo = VaultRepository(this); val pm = PinManager(this)
-        repo.clearCache() // bersihkan sisa file sementara
+        allowCapture = getSharedPreferences("appearance", 0).getBoolean("allowCapture", false)
+        val repo = VaultRepository(applicationContext); val pm = PinManager(this)
+        repo.clearCache(keepTransfers = Ops.running) // bersihkan sisa file sementara
         nightMode = getSharedPreferences("appearance", 0).getBoolean("dark", false)
         setContent {
             VaultTheme {
@@ -65,6 +66,11 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 var locked by remember { mutableStateOf(true) }
+                val canCapture = !locked && allowCapture
+                SideEffect {
+                    if (canCapture) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    else window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
                 var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
                 var checkFailed by remember { mutableStateOf(false) }
                 var checkingUpdates by remember { mutableStateOf(false) }
@@ -90,14 +96,15 @@ class MainActivity : FragmentActivity() {
                     if (!playInstall) availableUpdate = runCatching { AppUpdater.check(this@MainActivity) }.getOrNull()
                 }
                 var screen by remember { mutableStateOf<Screen>(Screen.Home) }
-                var version by remember { mutableIntStateOf(0) }
+                var revision by remember { mutableIntStateOf(0) }
+                val version = revision + Ops.completed
                 var folderScrollIndex by remember { mutableIntStateOf(0) }
                 var folderScrollOffset by remember { mutableIntStateOf(0) }
                 var rootScrollIndex by remember { mutableIntStateOf(0) }
                 var rootScrollOffset by remember { mutableIntStateOf(0) }
                 var favScrollIndex by remember { mutableIntStateOf(0) }
                 var favScrollOffset by remember { mutableIntStateOf(0) }
-                val changed: () -> Unit = { version++; Unit }
+                val changed: () -> Unit = { revision++; Unit }
                 val searchState = remember { SearchState() }
                 LaunchedEffect(Unit) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { repo.migrateThumbnails() } }
@@ -113,7 +120,7 @@ class MainActivity : FragmentActivity() {
                             // Kembali dari pemilih file bukan alasan untuk mengunci (jika tidak, impor ikut batal).
                             val external = ExternalFlow.active; ExternalFlow.active = false
                             if (!external && stopAt > 0 && System.currentTimeMillis() - stopAt >= pm.autoLockMs) {
-                                locked = true; screen = Screen.Home; searchState.reset(); repo.clearCache(); CbzCache.clear()
+                                locked = true; screen = Screen.Home; searchState.reset(); repo.clearCache(keepTransfers = Ops.running); CbzCache.clear()
                             }
                             stopAt = 0L
                         }
@@ -197,9 +204,9 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                     if (playInstall) PlayUpdates(this@MainActivity, playRequest)
-                    if (availableUpdate == null && screen == Screen.Home) FeatureNotes()
+                    if (!Ops.running && availableUpdate == null && screen == Screen.Home) FeatureNotes()
                     CompositionLocalProvider(LocalProgressGlass provides progressGlass) { OpsHost() } // dialog progres/hasil backup & pemulihan
-                    if (availableUpdate != null || checkFailed) UpdatePrompt(this@MainActivity, availableUpdate) {
+                    if (!Ops.running && (availableUpdate != null || checkFailed)) UpdatePrompt(this@MainActivity, availableUpdate) {
                         availableUpdate = null
                         checkFailed = false
                     }
@@ -235,12 +242,15 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
             VaultTheme {
                 val insets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
                 val pager = androidx.compose.foundation.pager.rememberPagerState { sources.size }
-                androidx.compose.foundation.pager.HorizontalPager(pager,
-                    Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(insets)) { index ->
-                    var controls by remember { mutableStateOf(true) }
-                    Box(Modifier.fillMaxSize(), Alignment.Center) {
-                        Preview(sources[index], controls) { controls = it }
+                Box(Modifier.fillMaxSize()) {
+                    androidx.compose.foundation.pager.HorizontalPager(pager,
+                        Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(insets)) { index ->
+                        var controls by remember { mutableStateOf(true) }
+                        Box(Modifier.fillMaxSize(), Alignment.Center) {
+                            Preview(sources[index], controls) { controls = it }
+                        }
                     }
+                    OpsHost(PreviewOps)
                 }
             }
         }
