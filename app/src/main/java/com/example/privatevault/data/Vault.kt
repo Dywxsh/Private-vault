@@ -273,6 +273,35 @@ class VaultRepository(private val ctx: Context) {
         }
         return ImportResult(n, skipped, deleted, undeleted, !shouldContinue())
     }
+    /** Rename media by decrypting and re-encrypting because EncryptedFile authenticates its basename. */
+    fun renameFile(item: VaultFile, requestedName: String): Boolean {
+        val safe = requestedName.trim().replace(Regex("[/\\\\]"), "_").replace('|', '_')
+            .take(180).takeIf { it.isNotBlank() && it != "." && it != ".." && !it.startsWith(".") }
+            ?: return false
+        if (VaultFile(File(safe)).type == null) return false
+        val parent = item.file.parentFile ?: return false
+        if (!parent.isDirectory || !parent.canonicalPath.startsWith(root.canonicalPath)) return false
+        if (safe == item.name) return true
+        if (File(parent, safe).exists()) return false
+        val plain = runCatching { open(item) }.getOrNull() ?: return false
+        return try {
+            val dest = store(plain, parent, safe, coverOf(item))
+            if (!item.file.delete()) { dest.delete(); thumbFile(dest).delete(); return false }
+            thumbFile(item.file).delete()
+            noneMarker(item.file).delete()
+            val favorites = prefs.getStringSet("fav", emptySet())!!.toMutableSet()
+            relocateTags(item.file, dest)
+            if (favorites.remove(item.file.absolutePath)) {
+                favorites.add(dest.absolutePath)
+                prefs.edit { putStringSet("fav", favorites) }
+            }
+            thumbMem.remove(item.file.absolutePath)
+            true
+        } catch (_: Exception) {
+            false
+        } finally { plain.delete() }
+    }
+
     fun move(f: VaultFile, to: File): Boolean {
         if (!to.isDirectory || to == f.file.parentFile) return false
         val plain = runCatching { open(f) }.getOrNull() ?: return false
