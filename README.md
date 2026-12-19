@@ -11,21 +11,43 @@
     <img src="https://img.shields.io/badge/Enkripsi-AES--256-65F4C4?style=flat-square&amp;labelColor=102538" alt="Enkripsi AES-256">
   </p>
   <a href="https://github.com/ardhikarijal-source/Private-vault/releases/latest"><img src="https://img.shields.io/badge/Unduh_APK_Terbaru-65F4C4?style=for-the-badge&amp;logo=android&amp;logoColor=091522" alt="Unduh APK terbaru"></a>
-  <p><a href="https://dhikaapp.spiffychili128.chatgpt.site/">Situs resmi</a> · <a href="#pemasangan-dan-pembaruan">Cara pasang</a> · <a href="#cadangan-dan-pemulihan">Cadangan</a> · <a href="https://github.com/ardhikarijal-source/Private-vault/releases">Semua rilis</a></p>
+  <p><a href="https://dhikaapp.spiffychili128.chatgpt.site/">Situs resmi</a> · <a href="#panduan-menu">Menu</a> · <a href="#pemasangan-dan-pembaruan">Cara pasang</a> · <a href="#berbagi-file">Berbagi</a> · <a href="#cadangan-dan-pemulihan">Cadangan</a> · <a href="https://github.com/ardhikarijal-source/Private-vault/releases">Semua rilis</a></p>
 </div>
 
-## Di dalam brankas
+> [!NOTE]
+> Panduan ini mengikuti kode di branch yang sedang kamu baca. Tombol **Unduh APK Terbaru** selalu menuju rilis stabil. Fitur yang masih diuji di [PR #27](https://github.com/ardhikarijal-source/Private-vault/pull/27) mungkin belum ada di APK tersebut.
 
-| Aktivitas | Cara menggunakan |
+## Panduan menu
+
+| Menu | Yang bisa kamu lakukan |
 | --- | --- |
-| Mengunci koleksi | Atur PIN dan aktifkan biometrik di perangkat yang mendukungnya. |
-| Mengatur file | Ketuk **+** di Beranda atau Utama, pilih file, lalu kelompokkan dalam folder. |
-| Menemukan media | Cari nama file atau folder, gunakan filter jenis media, atau buka Favorit. |
-| Menikmati koleksi | Buka foto, putar video, atau baca komik CBZ dalam mode geser dan gulir. |
-| Berbagi lewat Bluetooth | Di Pengaturan, pilih **Kirim** atau **Terima**. Cocokkan perangkat sebelum menyetujui transfer. |
-| Memulihkan file | Buka Sampah untuk mengembalikan file yang terhapus. |
+| **Beranda** | Cari file, tag, atau nama folder. Ketuk ikon palet di kartu untuk memilih warna tulisan. |
+| **Folder saya** | Ketuk **Lihat semua**. Geser sedikit ke kiri untuk mengganti nama atau menghapus folder. Tekan lama untuk memilih beberapa folder. |
+| **Utama & Favorit** | Tekan lama file untuk mulai memilih. Ketuk **Pilih semua** lagi untuk mengosongkan pilihan sambil tetap dalam mode seleksi. |
+| **Kelola tag** | Pilih beberapa foto sekaligus, lalu tambahkan tag seperti `pantai`. Pencarian memakai tag yang kamu berikan tanpa menganalisis gambar. |
+| **Pembaca CBZ** | Pilih **Geser** atau **Gulir**, gunakan penggeser halaman di atas, lalu ketuk ikon unduh untuk menyimpan satu atau semua halaman. |
+| **Sampah** | Pulihkan file yang masih diperlukan sebelum membuat cadangan. |
+| **Pengaturan** | Kelola PIN, biometrik, berbagi, cadangan, bahasa, dan pembaruan. Tersedia bahasa Indonesia, Inggris, Spanyol, Jerman, Mandarin, dan Jepang. |
+
+### Membuka dan mengeluarkan file
+
+- **Pratinjau dari luar** — Pilih **Buka dengan** atau **Bagikan → Dhika App** untuk melihat JPG, JPEG, PNG, WebP, GIF, atau CBZ. Pratinjau tidak meminta PIN dan hanya menampilkan file yang dibagikan. Tangkapan dan rekaman layar diizinkan di sini.
+- **Ekspor dari brankas** — Pilih **Keluarkan file → Salin** untuk mempertahankan file di brankas. Pilih **Pindahkan** untuk menghapus file dari brankas setelah ekspor berhasil. Hasil ekspor di `Downloads/Dhika App` dan halaman CBZ yang disimpan bisa dibuka di luar brankas.
+
+## Berbagi file
+
+| Jalur | Pengirim | Penerima |
+| --- | --- | --- |
+| **Quick Share** | Buka **Pengaturan → Kirim paket terenkripsi**, pilih file dan buat kata sandi. Pilih **Quick Share** di menu Android, lalu **Gunakan kode QR** jika tersedia. | Pindai QR, terima file `.dhikabak`, lalu pilih **Pulihkan Backup**. Minta kata sandi lewat jalur terpisah. |
+| **Bluetooth · Beta** | Ketuk **Kirim**, cocokkan ID penerima dan pilih file. | Ketuk **Terima**, ikuti petunjuk ID dan Bluetooth, lalu periksa permintaan sebelum menerima. |
+
+Paket Quick Share menyertakan nama folder asal. Pilih maksimal 50 file dengan total hingga 512 MiB per pengiriman.
 
 ## Pemasangan dan pembaruan
+
+**Sudah terpasang?** Buka **Pengaturan → Periksa Pembaruan**. Jika tersedia, baca catatan rilis dan pilih **Unduh APK**. Aplikasi menampilkan ukuran dan persentase saat ukuran unduhan diketahui, lalu memeriksa SHA-256 dan sertifikat. Ketuk **Instal sekarang** dan ikuti konfirmasi Android. Unduhan rilis publik tidak memerlukan akun GitHub. Instalasi dari Google Play memakai jalur pembaruan Play.
+
+**Instalasi awal atau pembaruan manual** — Jika tombol unduh belum tersedia di versimu, gunakan [situs resmi](https://dhikaapp.spiffychili128.chatgpt.site/#instalasi) atau ikuti langkah berikut.
 
 1. Buka [rilis stabil terbaru](https://github.com/ardhikarijal-source/Private-vault/releases/latest). Di bagian **Assets**, unduh file `.apk` dan pasangannya yang berakhiran `.apk.sha256`.
 2. [Periksa APK](#verifikasi-apk), buka berkasnya, lalu ikuti petunjuk Android dan Play Protect.
@@ -36,10 +58,14 @@
 
 ## Cadangan dan pemulihan
 
-- **Simpan** · Buka **Pengaturan → Buat Backup**, buat kata sandi cadangan, lalu pilih folder tujuan. Simpan salinan berkas `.dhikabak` di perangkat lain.
-- **Pulihkan** · Buka **Pengaturan → Pulihkan Backup**, pilih berkas tadi, lalu masukkan kata sandi cadangan. Periksa jumlah file dan buka beberapa contoh media.
+1. **Backup penuh** — Buka **Pengaturan → Buat Backup**. Buat kata sandi, lalu simpan file `.dhikabak`. Setelah backup penuh pertama, bagian Cadangan menunjukkan perkiraan jumlah file baru atau berubah berdasarkan lokasi, ukuran, dan waktu modifikasi.
+2. **Backup folder tertentu** — Tekan lama folder → **Pilih beberapa** → centang folder → **Backup**. Simpan di lokasi terpisah dari backup utama. Backup pilihan tidak mengubah acuan hitungan backup penuh.
+3. **Pemulihan** — Buka **Pengaturan → Pulihkan Backup**, pilih file dan masukkan kata sandi. Periksa jumlah file dan buka beberapa contoh media. PIN dan isi Sampah tidak disertakan.
 
-Pulihkan dulu file yang masih diperlukan dari Sampah karena cadangan hanya memuat koleksi aktif.
+> [!TIP]
+> Pilih **Google Drive** jika muncul di pemilih lokasi Android. Tunggu sinkronisasi dan periksa file di Drive sebelum menghapus salinan lokal. Untuk koleksi besar atau internet lambat, gunakan penyimpanan USB yang didukung perangkat.
+
+**Kalau nama file sama** — File di folder berbeda tetap terpisah. Saat memulihkan ke folder yang sudah memiliki `foto.jpg`, aplikasi membandingkan isi file. Salinan identik dilewati. Isi yang berbeda disimpan dengan nomor yang tersedia, misalnya `foto_1.jpg`. Impor biasa juga memberi nomor saat nama bentrok.
 
 ## Verifikasi APK
 
