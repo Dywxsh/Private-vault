@@ -54,6 +54,33 @@ class VaultRepository(private val ctx: Context) {
     private val trashPrefs = ctx.getSharedPreferences("vault_trash", Context.MODE_PRIVATE)
     private val prefs = ctx.getSharedPreferences("vault_meta", Context.MODE_PRIVATE)
     private val master by lazy { MasterKey.Builder(ctx).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build() }
+    private val labels by lazy {
+        EncryptedSharedPreferences.create(ctx, "vault_labels", master,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+    }
+
+    fun tagIndex() = labels.all.mapValues { (_, tags) -> (tags as? Set<*>)?.joinToString(" ").orEmpty() }
+
+    fun tagFiles(files: List<VaultFile>, tags: Set<String>, removeTags: Boolean) {
+        labels.edit {
+            files.filter { it.file.isFile }.forEach {
+                val path = it.file.absolutePath
+                val old = labels.getStringSet(path, emptySet()).orEmpty()
+                val updated = if (removeTags) old - tags else old + tags
+                if (updated.isEmpty()) remove(path) else putStringSet(path, updated)
+            }
+        }
+    }
+
+    private fun relocateTags(from: File, to: File?) {
+        val tags = labels.getStringSet(from.absolutePath, null) ?: return
+        labels.edit {
+            remove(from.absolutePath)
+            if (to != null) putStringSet(to.absolutePath, tags)
+        }
+    }
+
     private val thumbMem = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
@@ -123,6 +150,7 @@ class VaultRepository(private val ctx: Context) {
         if (target.exists()) return false
         val oldPrefix = f.absolutePath + File.separator
         if (!f.renameTo(target)) return false
+        labels.all.keys.filter { it.startsWith(oldPrefix) }.forEach { relocateTags(File(it), File(target, it.removePrefix(oldPrefix))) }
         // Favorit disimpan berdasarkan path, jadi harus ikut diperbarui ke nama folder baru.
         val favs = prefs.getStringSet("fav", emptySet())!!
         if (favs.any { it.startsWith(oldPrefix) }) {
@@ -245,6 +273,7 @@ class VaultRepository(private val ctx: Context) {
             setCoverEntry(f.file, null)
             noneMarker(f.file).delete()
             val favs = prefs.getStringSet("fav", emptySet())!!.toMutableSet()
+            relocateTags(f.file, dest)
             if (favs.remove(f.file.absolutePath)) { favs.add(dest.absolutePath); prefs.edit { putStringSet("fav", favs) } }
             thumbMem.remove(f.file.absolutePath)
             true
@@ -275,6 +304,7 @@ class VaultRepository(private val ctx: Context) {
             val thumb = thumbFile(f.file)
             val trashThumb = File(trashDir, dest.name + ".thumb")
             if (thumb.isFile && reencryptFile(thumb, trashThumb)) thumb.delete()
+            relocateTags(f.file, dest)
             val deletedAt = System.currentTimeMillis()
             val encodedFolder = Base64.encodeToString(originalFolder.toByteArray(), Base64.NO_WRAP)
             val encodedName = Base64.encodeToString(f.name.toByteArray(), Base64.NO_WRAP)
@@ -338,6 +368,7 @@ class VaultRepository(private val ctx: Context) {
         if (!folder.isDirectory) return false
         val dest = unique(folder, originalName)
         if (!item.file.renameTo(dest)) return false
+        relocateTags(item.file, dest)
         val oldThumb = File(trashDir, item.file.name + ".thumb")
         if (oldThumb.isFile && reencryptFile(oldThumb, thumbFile(dest))) oldThumb.delete()
         trashPrefs.edit { remove(item.file.name) }
@@ -346,6 +377,7 @@ class VaultRepository(private val ctx: Context) {
 
     fun permanentlyDelete(item: TrashedFile): Boolean {
         if (!item.file.delete() && item.file.exists()) return false
+        relocateTags(item.file, null)
         File(trashDir, item.file.name + ".thumb").delete()
         trashPrefs.edit { remove(item.file.name) }
         return true
@@ -408,6 +440,7 @@ class VaultRepository(private val ctx: Context) {
                 thumbMem.remove(item.file.absolutePath)
                 val favs = prefs.getStringSet("fav", emptySet())!!.toMutableSet()
                 if (favs.remove(item.file.absolutePath)) prefs.edit { putStringSet("fav", favs) }
+                relocateTags(item.file, null)
                 exported++
             } catch (_: Exception) {
                 // Jika sumber masih ada, hapus salinan parsial/duplikat agar sumber tetap menjadi satu-satunya salinan.
