@@ -657,7 +657,7 @@ class CbzBook(val dir: File, val pages: List<CbzPageInfo>, private val source: F
                 ZipFile(source).use { zip ->
                     val entry = zip.getEntry(page.name) ?: return@withLock false
                     zip.getInputStream(entry).use { input ->
-                        temp.outputStream().use { output -> 
+                        temp.outputStream().use { output ->
                             val buffer = ByteArray(128 * 1024)
                             var remaining = entry.size
                             while (true) {
@@ -667,6 +667,7 @@ class CbzBook(val dir: File, val pages: List<CbzPageInfo>, private val source: F
                                 if (remaining < 0) throw IOException("Ukuran halaman tidak sesuai")
                                 output.write(buffer, 0, count)
                             }
+                            if (remaining != 0L) throw IOException("Halaman komik tidak lengkap")
                         }
                     }
                 }
@@ -695,7 +696,7 @@ fun CbzReader(
     onInteraction: () -> Unit = {},
     controlsVisible: Boolean = true,
     onToggleControls: () -> Unit = {},
-    onSetCover: (String) -> Unit = {}
+    onSetCover: ((String) -> Unit)? = null
 ) {
     val ctx = LocalContext.current
     var finished by remember(file) { mutableStateOf(false) }
@@ -750,7 +751,7 @@ private fun CbzReaderContent(
     onInteraction: () -> Unit,
     controlsVisible: Boolean,
     onToggleControls: () -> Unit,
-    onSetCover: (String) -> Unit
+    onSetCover: ((String) -> Unit)?
 ) {
     var coverCandidate by remember(file) { mutableStateOf<String?>(null) }
     val names = remember(book) { book.pages.map { it.name } }
@@ -867,7 +868,7 @@ private fun CbzReaderContent(
                 }
                 FilterChip(selected = !verticalMode, onClick = { setVertical(false) }, colors = contrast, label = { Text("Geser") })
                 FilterChip(selected = verticalMode, onClick = { setVertical(true) }, colors = contrast, label = { Text("Gulir") })
-                if (toggleLock != null) IconButton(onClick = { coverCandidate = names[currentIndex.coerceIn(0, names.lastIndex)] }, modifier = Modifier.size(36.dp)) {
+                if (onSetCover != null) IconButton(onClick = { coverCandidate = names[currentIndex.coerceIn(0, names.lastIndex)] }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.AddPhotoAlternate, "Jadikan sampul", tint = Color.White)
                 }
             }
@@ -878,7 +879,7 @@ private fun CbzReaderContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                IconButton(onClick = { previous?.invoke() }, enabled = previous != null) {
+                if (toggleLock != null) IconButton(onClick = { previous?.invoke() }, enabled = previous != null) {
                     Icon(Icons.Default.SkipPrevious, "Komik sebelumnya", tint = Color.White.copy(alpha = if (previous == null) .32f else 1f))
                 }
                 Text("${currentIndex + 1}", color = Color.White)
@@ -894,7 +895,7 @@ private fun CbzReaderContent(
                     colors = SliderDefaults.colors(thumbColor = Color(0xFFB8CBFF), activeTrackColor = Color(0xFF1D69D8), inactiveTrackColor = Color(0xFF667085))
                 )
                 Text("${names.size}", color = Color.White)
-                IconButton(onClick = { next?.invoke() }, enabled = next != null) {
+                if (toggleLock != null) IconButton(onClick = { next?.invoke() }, enabled = next != null) {
                     Icon(Icons.Default.SkipNext, "Komik berikutnya", tint = Color.White.copy(alpha = if (next == null) .32f else 1f))
                 }
             }
@@ -903,7 +904,7 @@ private fun CbzReaderContent(
     coverCandidate?.let { entry ->
         CbzCoverPicker(file, names, entry, onPick = { chosen ->
             coverCandidate = null
-            onSetCover(chosen)
+            onSetCover?.invoke(chosen)
         }, onDismiss = { coverCandidate = null })
     }
 }
