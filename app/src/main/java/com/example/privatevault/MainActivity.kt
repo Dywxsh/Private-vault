@@ -204,7 +204,7 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                     if (playInstall) PlayUpdates(this@MainActivity, playRequest)
-                    if (!Ops.running && availableUpdate == null && screen == Screen.Home) FeatureNotes()
+                    if (!BuildConfig.IS_EXPERIMENTAL && !Ops.running && availableUpdate == null && screen == Screen.Home) FeatureNotes()
                     CompositionLocalProvider(LocalProgressGlass provides progressGlass) { OpsHost() } // dialog progres/hasil backup & pemulihan
                     if (!Ops.running && (availableUpdate != null || checkFailed)) UpdatePrompt(this@MainActivity, availableUpdate) {
                         availableUpdate = null
