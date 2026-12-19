@@ -43,6 +43,8 @@ object AppUpdater {
     private fun text(url: String) = request(url) { it.inputStream.bufferedReader().use { input -> input.readText() } }
 
     suspend fun check(context: Context): AppUpdate? = withContext(Dispatchers.IO) {
+        // Experimental Avault builds must never query the Dhika App release repository.
+        if (BuildConfig.IS_EXPERIMENTAL) return@withContext null
         val release = try {
             val json = JSONObject(text("https://api.github.com/repos/$REPO/releases/latest"))
             val version = json.getString("tag_name").removePrefix("v")
