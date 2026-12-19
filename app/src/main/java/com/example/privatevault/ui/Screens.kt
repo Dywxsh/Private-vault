@@ -1083,9 +1083,9 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
 
 /* ---------- PENGATURAN ---------- */
 @Composable
-internal fun SettingHelp(title: String, explanation: String) {
+private fun SettingHelp(title: String, explanation: String) {
     var visible by remember { mutableStateOf(false) }
-    IconButton(onClick = { visible = true }, modifier = Modifier.size(48.dp)) {
+    IconButton(onClick = { visible = true }, modifier = Modifier.width(48.dp).height(36.dp)) {
         Icon(Icons.Default.Info, "Info · $title", tint = Accent.copy(.85f), modifier = Modifier.size(18.dp))
     }
     if (visible) VaultDialog(onDismissRequest = { visible = false },
@@ -1096,16 +1096,23 @@ internal fun SettingHelp(title: String, explanation: String) {
 
 @Composable
 internal fun SettingCard(
-    title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, explanation: String,
+    title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, explanation: String? = null,
+    caption: (@Composable () -> Unit)? = null,
     action: (() -> Unit)? = null,
     trailing: @Composable () -> Unit = { Icon(Icons.Default.ChevronRight, null, tint = Muted) },
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val shape = RoundedCornerShape(18.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(Card).border(1.dp, Line.copy(.5f), shape)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Row(Modifier.weight(1f).then(if (action != null) Modifier.clickable(onClick = action) else Modifier)
-                .heightIn(min = 66.dp).padding(start = 14.dp, top = 8.dp, bottom = 8.dp),
+    Column(Modifier.fillMaxWidth()) {
+        if (explanation != null || caption != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { caption?.invoke() }
+                if (explanation != null) SettingHelp(title, explanation)
+            }
+        }
+        Column(Modifier.fillMaxWidth().clip(shape).background(Card).border(1.dp, Line.copy(.5f), shape)) {
+            Row(Modifier.fillMaxWidth().then(if (action != null) Modifier.clickable(onClick = action) else Modifier)
+                .heightIn(min = 66.dp).padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(36.dp).background(Accent.copy(.11f), RoundedCornerShape(12.dp)), Alignment.Center) {
                     Icon(icon, null, tint = Accent, modifier = Modifier.size(21.dp))
@@ -1114,9 +1121,8 @@ internal fun SettingCard(
                     fontWeight = FontWeight.SemiBold)
                 trailing()
             }
-            SettingHelp(title, explanation)
+            if (content != null) Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp), content = content)
         }
-        if (content != null) Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp), content = content)
     }
 }
 
@@ -1131,20 +1137,9 @@ private fun PendingFiles(repo: VaultRepository, revision: Int) {
     val ready = snapshot != null && !Ops.running
     val count = snapshot?.pending?.size
     val label = tr("File belum dicadangkan")
-    val detail = when {
-        snapshot == null -> "Memeriksa daftar file…"
-        !snapshot.recorded -> "Belum ada catatan backup penuh di perangkat ini. Semua file aktif dihitung sampai backup penuh pertama berhasil. Backup folder saja tidak mengubah angka ini."
-        else -> "File baru, berpindah, atau berubah sejak backup penuh terakhir. Backup folder saja tidak mengubah angka ini. Status ini tidak memeriksa apakah arsip masih tersedia di lokasi tujuan."
-    }
-    SettingCard(label, if (ready && count == 0) Icons.Default.CheckCircle else Icons.Default.CloudUpload,
-        detail, action = if (ready) ({ show = true }) else null, trailing = {
-            if (!ready) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            else {
-                Text(count.toString(), Modifier.background(Accent.copy(.13f), CircleShape).padding(horizontal = 12.dp, vertical = 5.dp),
-                    color = Accent, fontWeight = FontWeight.Bold)
-                Icon(Icons.Default.ChevronRight, null, tint = Muted)
-            }
-        })
+    Text(if (ready) "$label · $count" else "$label …",
+        modifier = Modifier.clickable(enabled = ready) { show = true }.padding(horizontal = 4.dp, vertical = 7.dp),
+        color = Muted, fontSize = 12.sp)
     if (show && snapshot != null && ready) VaultDialog(onDismissRequest = { show = false },
         title = { Text("$label · $count") },
         text = { LazyColumn(Modifier.fillMaxWidth().heightIn(max = 350.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1181,7 +1176,7 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
     var moveOrig by remember { mutableStateOf(repo.moveOriginals) }
     Scaffold(containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground, topBar = { TopAppBar(title = { Text(tr("Pengaturan")) }, navigationIcon = { IconButton(onBack) { Icon(Icons.Default.ArrowBack, null) } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)) }) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(bottom = dockClearance).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingCard(tr("Tema gelap"), Icons.Default.DarkMode, "Gunakan warna yang lebih redup saat membaca dalam gelap.",
+            SettingCard(tr("Tema gelap"), Icons.Default.DarkMode,
                 trailing = { Switch(nightMode, onCheckedChange = {
                     nightMode = it
                     ctx.getSharedPreferences("appearance", 0).edit().putBoolean("dark", it).apply()
@@ -1193,12 +1188,11 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
                     allowCapture = enabled
                     ctx.getSharedPreferences("appearance", 0).edit().putBoolean("allowCapture", enabled).apply()
                 }) })
-            SettingCard(tr("Ubah PIN"), Icons.Default.Lock, "Masukkan PIN lama lalu pilih empat angka baru. PIN berbeda dari password backup.",
+            SettingCard(tr("Ubah PIN"), Icons.Default.Lock,
                 action = { pinDlg = true })
             SettingCard(tr("Aktifkan Biometrik"), Icons.Default.Fingerprint,
-                "Buka brankas menggunakan biometrik yang terdaftar di perangkat ini. PIN tetap bisa digunakan.",
                 action = { bio = !bio; pm.biometric = bio }, trailing = { Switch(bio, { bio = it; pm.biometric = it }) })
-            SettingCard(tr("Kunci Otomatis"), Icons.Default.Timer, "Tentukan kapan brankas kembali terkunci setelah kamu meninggalkan aplikasi.",
+            SettingCard(tr("Kunci Otomatis"), Icons.Default.Timer,
                 trailing = {}) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(tr("Langsung") to 0L, tr("1 menit") to 60_000L, tr("5 menit") to 300_000L).forEach { (l, v) ->
@@ -1206,11 +1200,11 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
                 }
             }
             Text(tr("File"), color = Muted, fontWeight = FontWeight.SemiBold)
-            SettingCard(tr("Pindahkan file asli"), Icons.Default.DriveFileMove, "Hapus file asli setelah berhasil diimpor.",
+            SettingCard(tr("Pindahkan file asli"), Icons.Default.DriveFileMove,
                 action = { moveOrig = !moveOrig; repo.moveOriginals = moveOrig },
                 trailing = { Switch(moveOrig, { moveOrig = it; repo.moveOriginals = it }) })
             SettingCard(tr("Perbarui thumbnail"), Icons.Default.Refresh,
-                "Segarkan pratinjau video dan komik. Sampul pilihan tetap tersimpan.", action = { confirmThumbs = true })
+                action = { confirmThumbs = true })
             if (confirmThumbs) VaultDialog(
                 onDismissRequest = { confirmThumbs = false },
                 title = { Text(tr("Perbarui thumbnail?")) },
@@ -1227,12 +1221,10 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
             )
             Text(tr("Cadangan"), color = Muted, fontWeight = FontWeight.SemiBold)
             var received by remember { mutableIntStateOf(0) }
-            PendingFiles(repo, received)
             SettingCard(tr("Buat Backup"), Icons.Default.Backup,
                 "Cadangan .dhikabak dilindungi password dan tidak menyertakan PIN. Cadangkan sebelum menghapus aplikasi.",
-                action = backup.startBackup)
+                caption = { PendingFiles(repo, received) }, action = backup.startBackup)
             SettingCard(tr("Pulihkan Backup"), Icons.Default.Restore,
-                "Pilih file .dhikabak dan masukkan password yang digunakan saat membuatnya. File bernama sama dengan isi berbeda akan diberi nomor.",
                 action = backup.startRestore)
             Text(tr("Berbagi file"), color = Muted, fontWeight = FontWeight.SemiBold)
             NearbySharePanel(repo, { received++; onChanged() }, backup.startRestore)
@@ -1240,7 +1232,6 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
             LanguageSetting()
             val versionName = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "-"
             SettingCard(tr("Periksa Pembaruan"), Icons.Default.SystemUpdate,
-                "Periksa versi terbaru dan ikuti petunjuk pemasangan.",
                 action = if (checkingUpdates) null else onCheckUpdates, trailing = {
                     if (checkingUpdates) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     else Text("v$versionName", color = Muted, fontSize = 12.sp)
