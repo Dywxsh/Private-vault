@@ -62,6 +62,16 @@ class VaultRepository(private val ctx: Context) {
 
     fun tagIndex() = labels.all.mapValues { (_, tags) -> (tags as? Set<*>)?.joinToString(" ").orEmpty() }
 
+    fun tagCounts(files: List<VaultFile>): Map<String, Int> {
+        val counts = sortedMapOf<String, Int>()
+        for (item in files.distinctBy { it.file.absolutePath }) {
+            for (tag in labels.getStringSet(item.file.absolutePath, emptySet()).orEmpty()) {
+                counts[tag] = counts.getOrDefault(tag, 0) + 1
+            }
+        }
+        return counts
+    }
+
     fun tagFiles(files: List<VaultFile>, tags: Set<String>, removeTags: Boolean) {
         labels.edit {
             files.filter { it.file.isFile }.forEach {
