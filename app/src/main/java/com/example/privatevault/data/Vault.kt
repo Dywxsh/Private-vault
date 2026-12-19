@@ -188,7 +188,7 @@ class VaultRepository(private val ctx: Context) {
             val inVault = parent == root || (parent.parentFile == root && !parent.name.startsWith("."))
             if (!inVault || !source.isFile || item.type == null) return@forEachIndexed
             val extension = source.extension
-            val targetName = "$safeBase(\${index + 1})" + if (extension.isNotBlank()) ".$extension" else ""
+            val targetName = safeBase + "(" + (index + 1) + ")" + if (extension.isNotBlank()) "." + extension else ""
             if (source.name == targetName) return@forEachIndexed
             val target = unique(parent, targetName)
             if (!reencryptFile(source, target)) return@forEachIndexed
