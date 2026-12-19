@@ -430,16 +430,6 @@ private fun ThumbPlaceholder(f: VaultFile) {
 }
 
 /** Beri tahu pengguna hasil impor (berapa file masuk, berapa dilewati). */
-private fun toastImport(ctx: android.content.Context, r: VaultRepository.ImportResult) {
-    val parts = mutableListOf("${r.imported} file diamankan")
-    if (r.originalsDeleted > 0) parts += "${r.originalsDeleted} file asli dihapus dari perangkat"
-    if (r.skipped > 0) parts += "${r.skipped} dilewati (format tidak didukung atau gagal dibaca)"
-    if (r.cancelled) parts += "impor dibatalkan; file yang belum diproses tetap di perangkat"
-    android.widget.Toast.makeText(ctx, parts.joinToString(", "), android.widget.Toast.LENGTH_LONG).show()
-}
-
-private data class ImportProgress(val done: Int, val total: Int, val name: String)
-
 internal class VaultCatalog {
     internal var home: HomeData? = null
     internal val lists = mutableMapOf<String, List<VaultFile>>()
@@ -543,7 +533,6 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
     var chooseDest by remember { mutableStateOf(false) }
     var newDialog by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
-    val removeOriginals = rememberOriginalsRemover()
     val backup = rememberBackupUi(repo, onChanged)
     val exportFiles = rememberExportUi(repo, onChanged)
     var target by remember { mutableStateOf<File?>(null) }
@@ -560,30 +549,11 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
     var infoFolder by remember { mutableStateOf<File?>(null) }
     var deleteFolder by remember { mutableStateOf<File?>(null) }
     val scope = rememberCoroutineScope()
-    var importing by remember { mutableStateOf(false) }
-    var importHidden by remember { mutableStateOf(false) }
-    var cancelImport by remember { mutableStateOf(false) }
-    val importCancelSignal = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
-    val progress = remember { kotlinx.coroutines.flow.MutableStateFlow(ImportProgress(0, 0, "")) }
-    val (importDone, importTotal, importName) = progress.collectAsState().value
     val picker = rememberLauncherForActivityResult(PickDocsForMove()) { uris: List<Uri> ->
         val f = target ?: repo.folders().firstOrNull() ?: repo.rootFolder()
-        if (uris.isNotEmpty()) scope.launch {
-            progress.value = ImportProgress(0, uris.size, "")
-            importCancelSignal.set(false); cancelImport = false; importHidden = false; importing = true
-            try {
-                val r = withContext(Dispatchers.IO) {
-                    repo.import(f, uris, repo.moveOriginals, shouldContinue = { !importCancelSignal.get() }) { done, total, name ->
-                        progress.value = ImportProgress(done, total, name)
-                    }
-                }
-                toastImport(ctx, r)
-                if (r.undeleted.isNotEmpty()) removeOriginals(r.undeleted)
-                onChanged()
-            } finally { importing = false; importHidden = false; cancelImport = false; importCancelSignal.set(false) }
-        }
+        importInto(repo, f, uris)
     }
-    fun launchPicker(dest: File) { target = dest; ExternalFlow.active = true; picker.launch(arrayOf("*/*")) }
+    fun launchPicker(dest: File) { if (Ops.running) { Ops.showProgress(); return }; target = dest; ExternalFlow.active = true; picker.launch(arrayOf("*/*")) }
     fun addFiles() {
             when (folders.size) {
                 0 -> { android.widget.Toast.makeText(ctx, "Buat folder dulu untuk menyimpan file", android.widget.Toast.LENGTH_SHORT).show(); newDialog = true }
@@ -597,8 +567,7 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
             addFiles()
         }
     }
-    val importGlass = if (importing && importHidden) rememberDockFrost() else null
-    Scaffold(modifier = importGlass?.source ?: Modifier, containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground,
+    Scaffold(containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = { if (selectedFiles.isEmpty()) HomeGreeting(onTrash) else TopAppBar(title = { Text("${selectedFiles.size} ${tr("dipilih")}") },
             navigationIcon = { IconButton(onClick = { selectedFiles.clear() }) { Icon(Icons.Default.Close, "Batal pilih") } },
             actions = {
@@ -722,16 +691,6 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
             item { Spacer(Modifier.height(dockClearance)) }
         }
         }
-    }
-    if (importing && !importHidden) VaultDialog(onDismissRequest = { importHidden = true }, icon = { VaultMark(importDone) }, title = { Text(tr("Mengimpor file")) },
-        text = { Column { LinearProgressIndicator(progress = { if (importTotal == 0) 0f else importDone.toFloat() / importTotal }, Modifier.fillMaxWidth()); Text("${importDone * 100 / importTotal.coerceAtLeast(1)}% · $importDone dari $importTotal file\n$importName", color = Muted) } },
-        confirmButton = { ConfirmButton(tr("Sembunyikan")) { importHidden = true } },
-        dismissButton = { CancelButton(if (cancelImport) "Membatalkan…" else tr("Batal"), enabled = !cancelImport) { importCancelSignal.set(true); cancelImport = true } })
-    if (importGlass != null) CompositionLocalProvider(LocalProgressGlass provides importGlass) {
-        ProgressChip(
-        "Impor berjalan · $importDone dari $importTotal file",
-        if (importTotal == 0) null else importDone.toFloat() / importTotal
-        ) { importHidden = false }
     }
     if (allFolders) FolderDirectory(repo, folders, home, { allFolders = false },
         { allFolders = false; onFolder(it) }, { renameFolderTarget = it }, { deleteFolder = it }, { newDialog = true }, { actionFolder = it })
@@ -901,15 +860,8 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
             .collect { (index, offset) -> GridScrollMemory.set(tabKey, index, offset) }
     }
     val ctx = LocalContext.current
-    val removeOriginals = rememberOriginalsRemover()
     val exportFiles = rememberExportUi(repo, onChanged)
     val scope = rememberCoroutineScope()
-    var importing by remember { mutableStateOf(false) }
-    var importHidden by remember { mutableStateOf(false) }
-    var cancelImport by remember { mutableStateOf(false) }
-    val importCancelSignal = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
-    val progress = remember { kotlinx.coroutines.flow.MutableStateFlow(ImportProgress(0, 0, "")) }
-    val (importDone, importTotal, importName) = progress.collectAsState().value
     var confirmDelete by remember { mutableStateOf(false) }
     var actionFile by remember { mutableStateOf<VaultFile?>(null) }
     var coverTarget by remember { mutableStateOf<VaultFile?>(null) }
@@ -920,34 +872,20 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
     var deleteFolder by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(PickDocsForMove()) { uris ->
         val destination = folder ?: if (rootFiles) repo.rootFolder() else null
-        if (uris.isNotEmpty()) destination?.let { f -> scope.launch {
-            progress.value = ImportProgress(0, uris.size, "")
-            importCancelSignal.set(false); cancelImport = false; importHidden = false; importing = true
-            try {
-                val r = withContext(Dispatchers.IO) {
-                    repo.import(f, uris, repo.moveOriginals, shouldContinue = { !importCancelSignal.get() }) { done, total, name ->
-                        progress.value = ImportProgress(done, total, name)
-                    }
-                }
-                toastImport(ctx, r)
-                if (r.undeleted.isNotEmpty()) removeOriginals(r.undeleted)
-                onChanged()
-            } finally { importing = false; importHidden = false; cancelImport = false; importCancelSignal.set(false) }
-        } }
+        if (destination != null) importInto(repo, destination, uris)
     }
     LaunchedEffect(requestImport) {
         if (rootFiles && requestImport) {
             onImportHandled()
-            if (!importing) {
+            if (Ops.running) Ops.showProgress() else {
                 ExternalFlow.active = true
                 picker.launch(arrayOf("*/*"))
             }
         }
     }
-    val importGlass = if (importing && importHidden) rememberDockFrost() else null
     val searchGlass = if (folderSearchOpen && !selecting) rememberDockFrost() else null
     if (searchGlass != null) Box(Modifier.fillMaxSize().then(searchGlass.source).skyBackdrop())
-    Scaffold(modifier = importGlass?.source ?: Modifier, containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground,
+    Scaffold(containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = { TopAppBar(title = {
                 val heading = if (selecting) "${sel.size} ${tr("dipilih")}"
                     else if (rootFiles) tr("Di Luar Folder") else folder?.name ?: tr("Favorit")
@@ -1020,7 +958,7 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
                 }
             }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)) },
         floatingActionButton = { if (folder != null || (rootFiles && showBottomNav)) FloatingActionButton(
-            onClick = { ExternalFlow.active = true; picker.launch(arrayOf("*/*")) },
+            onClick = { if (Ops.running) Ops.showProgress() else { ExternalFlow.active = true; picker.launch(arrayOf("*/*")) } },
             containerColor = Accent, contentColor = Color.White
         ) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1072,7 +1010,7 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
                 )
             }
             if (loaded == null || sorted == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else if (items.isEmpty() && !importing) EmptyState(tab, if (folder == null && !rootFiles) tr("Tandai file dengan ikon hati supaya muncul di sini.") else tr("Tekan Tambah untuk menyimpan file ke sini."))
+            else if (items.isEmpty()) EmptyState(tab, if (folder == null && !rootFiles) tr("Tandai file dengan ikon hati supaya muncul di sini.") else tr("Tekan Tambah untuk menyimpan file ke sini."))
             Box(Modifier.fillMaxSize()) {
                 LazyVerticalGrid(state = gridState, columns = GridCells.Adaptive(minSize = 104.dp), contentPadding = PaddingValues(start = 10.dp, top = 4.dp, end = 10.dp, bottom = if (folder == null) dockClearance else 88.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(items, key = { it.file.absolutePath }) { f ->
@@ -1090,16 +1028,6 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
                 FastScrollbar(gridState, items.size, Modifier.align(Alignment.CenterEnd).padding(top = 8.dp, bottom = if (folder == null) dockClearance else 92.dp))
             }
         }
-    }
-    if (importing && !importHidden) VaultDialog(onDismissRequest = { importHidden = true }, icon = { VaultMark(importDone) }, title = { Text(tr("Mengimpor file")) },
-        text = { Column { LinearProgressIndicator(progress = { if (importTotal == 0) 0f else importDone.toFloat() / importTotal }, Modifier.fillMaxWidth()); Text("${importDone * 100 / importTotal.coerceAtLeast(1)}% · $importDone dari $importTotal file\n$importName", color = Muted) } },
-        confirmButton = { ConfirmButton(tr("Sembunyikan")) { importHidden = true } },
-        dismissButton = { CancelButton(if (cancelImport) "Membatalkan…" else tr("Batal"), enabled = !cancelImport) { importCancelSignal.set(true); cancelImport = true } })
-    if (importGlass != null) CompositionLocalProvider(LocalProgressGlass provides importGlass) {
-        ProgressChip(
-        "Impor berjalan · $importDone dari $importTotal file",
-        if (importTotal == 0) null else importDone.toFloat() / importTotal
-        ) { importHidden = false }
     }
     if (confirmDelete) VaultDialog(onDismissRequest = { confirmDelete = false }, icon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) }, title = { Text(tr("Konfirmasi Hapus")) }, text = { Text("${sel.size} file akan dipindahkan ke Sampah selama 30 hari.") }, confirmButton = { ConfirmButton(tr("Ya, hapus"), destructive = true) { val selected = sel.toList(); sel.clear(); confirmDelete = false; scope.launch { withContext(Dispatchers.IO) { selected.forEach(repo::delete) }; onChanged() } } }, dismissButton = { CancelButton(tr("Tidak")) { confirmDelete = false } })
     if (rename && folder != null) NameDialog(tr("Ubah Nama"), folder.name) { n -> rename = false; if (n != null) { if (repo.renameFolder(folder, n)) { onChanged(); onBack() } else android.widget.Toast.makeText(ctx, "Nama folder tidak valid atau sudah ada", android.widget.Toast.LENGTH_SHORT).show() } }
@@ -1174,8 +1102,19 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
                     ctx.getSharedPreferences("appearance", 0).edit().putBoolean("dark", it).apply()
                 })
             }
-            NearbySharePanel(repo, onChanged)
             Text(tr("Keamanan"), color = Muted, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Izinkan tangkapan dan rekaman layar")
+                    Text("Saat aktif, isi brankas yang terbuka bisa terlihat dalam rekaman dan pratinjau aplikasi terbaru.",
+                        color = Muted, fontSize = 12.sp)
+                }
+                Switch(allowCapture, onCheckedChange = { enabled ->
+                    allowCapture = enabled
+                    ctx.getSharedPreferences("appearance", 0).edit().putBoolean("allowCapture", enabled).apply()
+                })
+            }
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card).clickable { pinDlg = true }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Lock, null, tint = Accent); Spacer(Modifier.width(12.dp)); Text(tr("Ubah PIN"), Modifier.weight(1f)); Icon(Icons.Default.ChevronRight, null, tint = Muted)
             }
@@ -1243,6 +1182,8 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
                 Icon(Icons.Default.ChevronRight, null, tint = Muted)
             }
             Text(tr("Cadangan .dhikabak dilindungi password dan tidak menyertakan PIN. Cadangkan sebelum menghapus aplikasi."), color = Muted, fontSize = 12.sp)
+            Text("Berbagi file", color = Muted, fontWeight = FontWeight.SemiBold)
+            NearbySharePanel(repo, onChanged)
             Text(tr("Tentang"), color = Muted, fontWeight = FontWeight.SemiBold)
             LanguageSetting()
             val versionName = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "-"
@@ -1386,7 +1327,7 @@ internal fun FolderLine(repo: VaultRepository, dir: File, cover: VaultFile?, cou
 private fun FolderDirectory(repo: VaultRepository, dirs: List<File>, home: HomeData?, close: () -> Unit,
     open: (File) -> Unit, edit: (File) -> Unit, delete: (File) -> Unit, create: () -> Unit, longPress: (File) -> Unit) {
     androidx.compose.ui.window.Dialog(onDismissRequest = close, properties = androidx.compose.ui.window.DialogProperties(
-        usePlatformDefaultWidth = false, securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn)) {
+        usePlatformDefaultWidth = false, securePolicy = androidx.compose.ui.window.SecureFlagPolicy.Inherit)) {
         FrostWindow()
         var active by remember { mutableStateOf<File?>(null) }
         Surface(Modifier.fillMaxSize(), color = Bg.copy(.95f)) {
