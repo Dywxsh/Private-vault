@@ -57,6 +57,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import com.example.privatevault.R
+import com.example.privatevault.BuildConfig
 import androidx.compose.ui.res.painterResource
 import com.example.privatevault.data.*
 import java.io.File
@@ -98,7 +99,7 @@ fun LockScreen(pm: PinManager, onUnlocked: () -> Unit) {
         val p = BiometricPrompt(a, ContextCompat.getMainExecutor(a), object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) = onUnlocked()
         })
-        p.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Buka Dhika App").setNegativeButtonText("Gunakan PIN").build())
+        p.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Buka ${BuildConfig.APP_BRAND}").setNegativeButtonText("Gunakan PIN").build())
     }
     LaunchedEffect(Unit) { if (!setup && pm.biometric && canBio) bio() }
 
@@ -147,7 +148,7 @@ fun LockScreen(pm: PinManager, onUnlocked: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Image(painterResource(R.drawable.vault_mark), "Dhika Vault", Modifier.size(54.dp))
+                    Image(painterResource(R.drawable.vault_mark), "${BuildConfig.APP_BRAND} Vault", Modifier.size(54.dp))
                     Spacer(Modifier.height(14.dp))
                     androidx.compose.animation.AnimatedContent(
                         targetState = title,
@@ -1246,6 +1247,7 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
                 caption = { PendingFiles(repo, received) }, action = backup.startBackup)
             SettingCard(tr("Pulihkan Backup"), Icons.Default.Restore,
                 action = backup.startRestore)
+            if (!BuildConfig.IS_EXPERIMENTAL) {
             Text(tr("Berbagi file"), color = Muted, fontWeight = FontWeight.SemiBold)
             NearbySharePanel(repo, { received++; onChanged() }, backup.startRestore)
             Text(tr("Tentang"), color = Muted, fontWeight = FontWeight.SemiBold)
@@ -1257,6 +1259,7 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
                     else Text("v$versionName", color = Muted, fontSize = 12.sp)
                 })
             SupportLinks()
+            }
         }
     }
     if (pinDlg) {
