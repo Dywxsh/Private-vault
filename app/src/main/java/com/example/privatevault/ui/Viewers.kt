@@ -781,7 +781,10 @@ private fun CbzReaderContent(
                     var saved = 0
                     try {
                         val target = requireNotNull(androidx.documentfile.provider.DocumentFile.fromTreeUri(exportContext, uri))
-                        val prefix = "Dhika-${System.currentTimeMillis()}"
+                        // Prefix exported pages with the original CBZ filename.
+                        // Example: "Komik Liburan.cbz" -> "Komik Liburan-001.jpg".
+                        val bookName = file.nameWithoutExtension.filterNot { it in "\\\\/:*?\"<>|" }.trim().ifBlank { "CBZ" }
+                        val pageDigits = maxOf(3, names.size.toString().length)
                         val buffer = ByteArray(65536)
                         for (i in range) {
                             kotlinx.coroutines.yield()
@@ -790,7 +793,8 @@ private fun CbzReaderContent(
                             val ext = name.substringAfterLast('.').lowercase()
                             require(ext in setOf("jpg","jpeg","png","webp","gif","bmp","avif","heic","heif"))
                             val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
-                            val doc = requireNotNull(target.createFile(mime, "$prefix-${(i+1).toString().padStart(4,'0')}.$ext"))
+                            val pageName = (i + 1).toString().padStart(pageDigits, '0')
+                            val doc = requireNotNull(target.createFile(mime, "$bookName-$pageName.$ext"))
                             try {
                                 archive.getInputStream(entry).use { input ->
                                     requireNotNull(exportContext.contentResolver.openOutputStream(doc.uri)).use { out ->
