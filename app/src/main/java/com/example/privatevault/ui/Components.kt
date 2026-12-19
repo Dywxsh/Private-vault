@@ -1,6 +1,13 @@
 package com.example.privatevault.ui
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import kotlinx.coroutines.launch
+import com.example.privatevault.data.VaultFile
+import com.example.privatevault.data.VaultRepository
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -77,15 +84,24 @@ fun ProgressChip(text: String, progress: Float?, onClick: () -> Unit) {
         Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, bottom = 96.dp),
         contentAlignment = Alignment.BottomCenter
     ) {
-        Surface(onClick = onClick, shape = RoundedCornerShape(18.dp), color = Card2, tonalElevation = 6.dp, shadowElevation = 8.dp) {
-            Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (progress != null) CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Accent)
-                else CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Accent)
-                Text(text, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+        Surface(onClick = onClick, shape = RoundedCornerShape(30.dp), color = Card.copy(.96f),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Line), shadowElevation = 6.dp) {
+            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+                    if (progress == null) CircularProgressIndicator(color = Accent)
+                    else {
+                        CircularProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxSize(),
+                            trackColor = Line.copy(.4f), strokeWidth = 5.dp, color = Accent)
+                        Text("${(progress * 100).toInt()}%", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(text.substringBefore(" · "), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(text.substringAfter(" · ", "Lihat progres"), color = Muted, fontSize = 12.sp,
+                        maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+                Icon(Icons.Default.ExpandLess, "Tampilkan progres", tint = Accent)
             }
         }
     }
@@ -204,9 +220,9 @@ internal fun VaultDialog(
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null
 ) {
-    AlertDialog(onDismissRequest = onDismissRequest, confirmButton = confirmButton, dismissButton = dismissButton,
-        title = title, text = text, icon = icon, shape = RoundedCornerShape(28.dp), containerColor = Card,
-        modifier = Modifier.snowTrim().border(1.dp, Line, RoundedCornerShape(28.dp)), tonalElevation = 6.dp)
+    AlertDialog(onDismissRequest = onDismissRequest, confirmButton = { FrostWindow(); confirmButton() }, dismissButton = dismissButton,
+        title = title, text = text, icon = icon, shape = RoundedCornerShape(28.dp), containerColor = Card.copy(.90f),
+        modifier = Modifier.snowTrim().border(1.dp, Line, RoundedCornerShape(28.dp)), tonalElevation = 0.dp)
 }
 
 // Draw above opaque surfaces, within the top padding of the card or dialog.
@@ -243,4 +259,67 @@ internal fun Modifier.snowTrim() = drawWithContent {
         drawCircle(tint, 4f * unit, Offset(x, y))
         drawCircle(Color.White.copy(alpha = 0.8f), unit, Offset(x - unit, y - unit))
     }
+}
+
+@Composable
+internal fun FrostWindow() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (android.os.Build.VERSION.SDK_INT >= 31) DisposableEffect(view) {
+        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        window?.apply {
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            attributes = attributes.apply { setBlurBehindRadius(22) }
+        }
+        onDispose { window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND) }
+    }
+}
+
+@Composable
+internal fun ChecklistIcon() {
+    val tint = LocalContentColor.current
+    Canvas(Modifier.size(24.dp).semantics { contentDescription = "Pilih semua" }) {
+        val unit = size.width / 24
+        fun stroke(x: Float, y: Float, end: Float, bottom: Float) =
+            drawLine(tint, Offset(x * unit, y * unit), Offset(end * unit, bottom * unit), 1.9f * unit, androidx.compose.ui.graphics.StrokeCap.Round)
+        for (row in 0..2) {
+            val y = 5f + row * 7
+            stroke(2f, y, 4f, y + 2)
+            stroke(4f, y + 2, 8f, y - 2)
+            stroke(11f, y, 22f, y)
+        }
+    }
+}
+
+@Composable
+internal fun TagEditor(repo: VaultRepository, files: List<VaultFile>, cancel: () -> Unit, saved: () -> Unit) {
+    var input by remember { mutableStateOf("") }
+    var remove by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val tags = input.split(',').map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+    VaultDialog(onDismissRequest = { if (!busy) cancel() }, title = { Text("Tag · ${files.size} file") },
+        text = {
+            Column {
+                OutlinedTextField(input, { input = it.take(180) }, enabled = !busy,
+                    label = { Text("Pisahkan dengan koma") }, placeholder = { Text("pantai, liburan") }, maxLines = 3)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(remove, { remove = it }, enabled = !busy)
+                    Text("Hapus tag ini")
+                }
+                if (failed) Text("Tag gagal disimpan.", color = MaterialTheme.colorScheme.error)
+            }
+        }, confirmButton = {
+            ConfirmButton(if (remove) "Hapus" else "Tambahkan", enabled = tags.isNotEmpty() && !busy) {
+                val selected = files.toList()
+                busy = true
+                scope.launch {
+                    try {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repo.tagFiles(selected, tags, remove) }
+                        saved()
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { failed = true; busy = false }
+                }
+            }
+        }, dismissButton = { CancelButton(enabled = !busy, onClick = cancel) })
 }
