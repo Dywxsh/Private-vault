@@ -336,7 +336,7 @@ internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit) {
     val ctx = LocalContext.current
     val adapter = remember { ctx.getSystemService(BluetoothManager::class.java)?.adapter }
     if (adapter == null) {
-        AlertDialog(onDismissRequest = { mode = null }, title = { Text("Bluetooth tidak tersedia") },
+        VaultDialog(onDismissRequest = { mode = null }, title = { Text("Bluetooth tidak tersedia") },
             confirmButton = { TextButton({ mode = null }) { Text("Tutup") } })
         return
     }
@@ -403,7 +403,8 @@ internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit) {
     }
     Dialog(onDismissRequest = { mode = null }, properties = DialogProperties(usePlatformDefaultWidth = false,
         dismissOnClickOutside = false, securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn)) {
-        Surface(Modifier.fillMaxSize(), color = Bg) {
+        FrostWindow()
+        Surface(Modifier.fillMaxSize(), color = Bg.copy(.92f)) {
             Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("$page · Dhika", style = MaterialTheme.typography.headlineSmall)
