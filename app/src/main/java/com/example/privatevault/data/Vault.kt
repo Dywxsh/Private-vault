@@ -878,7 +878,7 @@ class VaultRepository(private val ctx: Context) {
             // Nama dari file backup tidak dipercaya: cegah path traversal dan jenis file tak dikenal.
             val folder: File? = if (folderName.isEmpty()) root else safeFolderName(folderName)?.let { File(root, it) }
             val validName = name.isNotBlank() && File(name).name == name && VaultFile(File(name)).type != null
-            val wanted = folder != null && validName && !File(folder, name).exists()
+            val wanted = folder != null && validName
             val tmp = if (wanted) File(cache, "rst_${System.nanoTime()}.${name.substringAfterLast('.')}") else null
             try {
                 val sink = tmp?.outputStream()
@@ -893,6 +893,10 @@ class VaultRepository(private val ctx: Context) {
                 } finally { sink?.close() }
                 if (tmp != null && folder != null) {
                     folder.mkdirs()
+                    if (hasMatchingCopy(folder, name, tmp, check)) {
+                        skipped++
+                        continue
+                    }
                     val ok = runCatching {
                         val dest = store(tmp, folder, name, cover.ifEmpty { null })
                         if (modified > 0) dest.setLastModified(modified)
@@ -906,6 +910,40 @@ class VaultRepository(private val ctx: Context) {
         if (data.readUTF() != "END") throw IOException("Backup tidak lengkap")
         if (newFavs.isNotEmpty()) prefs.edit { putStringSet("fav", prefs.getStringSet("fav", emptySet())!! + newFavs) }
         return RestoreResult(restored, skipped)
+    }
+
+    // Check only the requested name and its numbered copies, within this folder.
+    private fun hasMatchingCopy(dir: File, name: String, plain: File, check: () -> Unit): Boolean {
+        val original = File(dir, name)
+        if (!original.isFile) return false
+        val prefix = original.nameWithoutExtension + "_"
+        val suffix = "." + original.extension
+        fun digest(input: InputStream): ByteArray = input.use {
+            val hash = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(65536)
+            while (true) {
+                check()
+                val n = it.read(buffer)
+                if (n < 0) break
+                hash.update(buffer, 0, n)
+            }
+            hash.digest()
+        }
+        val incoming = digest(plain.inputStream())
+        fun same(file: File): Boolean = try {
+            incoming.contentEquals(digest(enc(file).openFileInput()))
+        } catch (e: java.util.concurrent.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+        if (same(original)) return true
+        return dir.listFiles().orEmpty().any { candidate ->
+            val n = candidate.name
+            n.startsWith(prefix) && n.endsWith(suffix) &&
+                n.removePrefix(prefix).removeSuffix(suffix).toIntOrNull() != null &&
+                candidate.isFile && same(candidate)
+        }
     }
 
     private fun unique(dir: File, name: String): File {
