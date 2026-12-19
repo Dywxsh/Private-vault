@@ -44,12 +44,6 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         loadLanguage(this)
-        // Android 8/9 memerlukan izin tulis untuk folder publik Downloads.
-        // Android 10+ memakai MediaStore sehingga tidak meminta izin storage luas.
-        if (Build.VERSION.SDK_INT <= 28 &&
-            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 1001)
-        }
         // Blokir screenshot & thumbnail di recent apps
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         val repo = VaultRepository(this); val pm = PinManager(this)
@@ -57,6 +51,19 @@ class MainActivity : FragmentActivity() {
         nightMode = getSharedPreferences("appearance", 0).getBoolean("dark", false)
         setContent {
             VaultTheme {
+                var chooseLanguage by remember {
+                    mutableStateOf(!pm.hasPin && !getSharedPreferences("appearance", 0).contains("language"))
+                }
+                if (chooseLanguage) {
+                    LanguagePicker { chooseLanguage = false }
+                    return@VaultTheme
+                }
+                LaunchedEffect(Unit) {
+                    if (Build.VERSION.SDK_INT <= 28 &&
+                        checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 1001)
+                    }
+                }
                 var locked by remember { mutableStateOf(true) }
                 var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
                 var checkFailed by remember { mutableStateOf(false) }
@@ -203,11 +210,13 @@ class MainActivity : FragmentActivity() {
 }
 
 // No repository, PIN manager, navigation into the vault or persistent URI grant.
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 class ExternalViewerActivity : androidx.activity.ComponentActivity() {
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         loadLanguage(this)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         // Only external documents may be captured. The vault window stays secure.
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
         val sources = runCatching {
@@ -226,25 +235,52 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
             VaultTheme {
                 var index by remember { mutableIntStateOf(0) }
                 var controls by remember(index) { mutableStateOf(true) }
-                val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                val bars = remember { androidx.core.view.WindowCompat.getInsetsController(window, window.decorView) }
                 LaunchedEffect(controls) {
                     bars.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                     val mask = androidx.core.view.WindowInsetsCompat.Type.systemBars()
                     if (controls) bars.show(mask) else bars.hide(mask)
                 }
-                Box(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding(), Alignment.Center) {
-                    key(index) { Preview(sources[index], controls) { controls = it } }
-                    androidx.compose.animation.AnimatedVisibility(controls, Modifier.align(Alignment.TopCenter),
-                        enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
-                        Surface(Modifier.fillMaxWidth().padding(10.dp), shape = androidx.compose.foundation.shape.CircleShape,
-                            color = Color(0xCF101827), contentColor = Color.White) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Keep the reader at a fixed size while system bars animate.
+                val stableInsets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+                Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(stableInsets), Alignment.Center) {
+                    val uri = sources[index]
+                    val title by produceState<String?>(null, uri) {
+                        value = null
+                        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            val name = android.provider.OpenableColumns.DISPLAY_NAME
+                            runCatching {
+                                contentResolver.query(uri, arrayOf(name), null, null, null)?.use { cursor ->
+                                    if (cursor.moveToFirst()) cursor.getString(cursor.getColumnIndexOrThrow(name)) else null
+                                }
+                            }.getOrNull()?.substringAfterLast('/')?.take(200)
+                        }
+                    }
+                    key(index) { Preview(uri, controls) { controls = it } }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = controls, modifier = Modifier.align(Alignment.TopCenter),
+                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)),
+                        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220))
+                    ) {
+                        Surface(Modifier.padding(horizontal = 14.dp, vertical = 8.dp).widthIn(max = 560.dp).fillMaxWidth(),
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x42BCE8FF)),
+                            color = Color(0xDA101F30), contentColor = Color.White) {
+                            Row(Modifier.padding(horizontal = 4.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(onClick = { finish() }) { Icon(Icons.Default.Close, tr("Tutup")) }
-                                Text(tr("Pratinjau"), Modifier.weight(1f), maxLines = 1)
+                                Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                                    Text(title?.takeIf { it.isNotBlank() } ?: tr("Pratinjau"),
+                                        style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    val type = title?.substringAfterLast('.', "")?.uppercase()?.takeIf {
+                                        it in listOf("CBZ", "GIF", "WEBP", "JPG", "JPEG", "PNG")
+                                    } ?: "Dhika App"
+                                    Text(if (sources.size > 1) "$type  ·  ${index + 1} / ${sources.size}" else type,
+                                        style = MaterialTheme.typography.labelSmall, color = Color(0xFF9BDAFF))
+                                }
                                 if (sources.size > 1) {
-                                    IconButton(enabled = index > 0, onClick = { index-- }) { Icon(Icons.Default.ChevronLeft, "Sebelumnya") }
-                                    Text("${index + 1}/${sources.size}")
-                                    IconButton(enabled = index < sources.lastIndex, onClick = { index++ }) { Icon(Icons.Default.ChevronRight, "Berikutnya") }
+                                    IconButton(enabled = index > 0, onClick = { index-- }) { Icon(Icons.Default.ChevronLeft, tr("Sebelumnya")) }
+                                    IconButton(enabled = index < sources.lastIndex, onClick = { index++ }) { Icon(Icons.Default.ChevronRight, tr("Berikutnya")) }
                                 }
                             }
                         }
