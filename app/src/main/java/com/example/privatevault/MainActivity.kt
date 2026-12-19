@@ -188,7 +188,7 @@ class MainActivity : FragmentActivity() {
                                         screen = Screen.View(files, files.indexOfFirst { it.file == file.file }.coerceAtLeast(0), s)
                                     }, changed, folderScrollIndex, folderScrollOffset,
                                     catalog = catalog, clipboard = clipboard, onClipboardChange = { clipboard = it }, showBottomNav = false)
-                                Screen.Search -> SearchScreen(searchState, repo, version, { searchState.reset(); screen = Screen.Home }, changed) { file, files ->
+                                Screen.Search -> SearchScreen(searchState, repo, version, { searchState.reset(); screen = Screen.Home }, changed, { screen = Screen.Folder(it) }) { file, files ->
                                     screen = Screen.View(files, files.indexOfFirst { it.file == file.file }.coerceAtLeast(0), Screen.Search)
                                 }
                                 is Screen.View -> ViewerScreen(repo, s.files, s.index, { screen = s.back }, changed,
@@ -233,57 +233,13 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
         if (sources.isEmpty()) { finish(); return }
         setContent {
             VaultTheme {
-                var index by remember { mutableIntStateOf(0) }
-                var controls by remember(index) { mutableStateOf(true) }
-                val bars = remember { androidx.core.view.WindowCompat.getInsetsController(window, window.decorView) }
-                LaunchedEffect(controls) {
-                    bars.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    val mask = androidx.core.view.WindowInsetsCompat.Type.systemBars()
-                    if (controls) bars.show(mask) else bars.hide(mask)
-                }
-                // Keep the reader at a fixed size while system bars animate.
-                val stableInsets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
-                Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(stableInsets), Alignment.Center) {
-                    val uri = sources[index]
-                    val title by produceState<String?>(null, uri) {
-                        value = null
-                        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            val name = android.provider.OpenableColumns.DISPLAY_NAME
-                            runCatching {
-                                contentResolver.query(uri, arrayOf(name), null, null, null)?.use { cursor ->
-                                    if (cursor.moveToFirst()) cursor.getString(cursor.getColumnIndexOrThrow(name)) else null
-                                }
-                            }.getOrNull()?.substringAfterLast('/')?.take(200)
-                        }
-                    }
-                    key(index) { Preview(uri, controls) { controls = it } }
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = controls, modifier = Modifier.align(Alignment.TopCenter),
-                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)),
-                        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220))
-                    ) {
-                        Surface(Modifier.padding(horizontal = 14.dp, vertical = 8.dp).widthIn(max = 560.dp).fillMaxWidth(),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x42BCE8FF)),
-                            color = Color(0xDA101F30), contentColor = Color.White) {
-                            Row(Modifier.padding(horizontal = 4.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { finish() }) { Icon(Icons.Default.Close, tr("Tutup")) }
-                                Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                                    Text(title?.takeIf { it.isNotBlank() } ?: tr("Pratinjau"),
-                                        style = MaterialTheme.typography.titleSmall, maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                    val type = title?.substringAfterLast('.', "")?.uppercase()?.takeIf {
-                                        it in listOf("CBZ", "GIF", "WEBP", "JPG", "JPEG", "PNG")
-                                    } ?: "Dhika App"
-                                    Text(if (sources.size > 1) "$type  ·  ${index + 1} / ${sources.size}" else type,
-                                        style = MaterialTheme.typography.labelSmall, color = Color(0xFF9BDAFF))
-                                }
-                                if (sources.size > 1) {
-                                    IconButton(enabled = index > 0, onClick = { index-- }) { Icon(Icons.Default.ChevronLeft, tr("Sebelumnya")) }
-                                    IconButton(enabled = index < sources.lastIndex, onClick = { index++ }) { Icon(Icons.Default.ChevronRight, tr("Berikutnya")) }
-                                }
-                            }
-                        }
+                val insets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+                val pager = androidx.compose.foundation.pager.rememberPagerState { sources.size }
+                androidx.compose.foundation.pager.HorizontalPager(pager,
+                    Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(insets)) { index ->
+                    var controls by remember { mutableStateOf(true) }
+                    Box(Modifier.fillMaxSize(), Alignment.Center) {
+                        Preview(sources[index], controls) { controls = it }
                     }
                 }
             }
@@ -351,8 +307,8 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
             file.extension == "cbz" -> CbzReader(file, null, null, vertical, {
                 vertical = it
                 prefs.edit().putBoolean("externalVertical", it).apply()
-            }, onInteraction = { showControls(false) }, controlsVisible = controls, onToggleControls = { showControls(!controls) })
-            else -> ZoomImage(file, onInteraction = { showControls(false) }, onTap = { showControls(!controls) })
+            }, fullscreen = true, onInteraction = { showControls(false) }, controlsVisible = controls, onToggleControls = { showControls(!controls) })
+            else -> ZoomImage(file)
         }
     }
 }
