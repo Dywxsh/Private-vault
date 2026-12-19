@@ -13,6 +13,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -324,18 +329,54 @@ private fun Selection(repo: VaultRepository, session: Session? = null, share: (L
 }
 
 @Composable
-internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit) {
-    var mode by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxWidth().background(Card, MaterialTheme.shapes.medium).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        QuickTransfer(repo)
-        HorizontalDivider()
-        Text(when (uiLanguage) { "en" -> "Bluetooth sharing · Beta"; "es" -> "Compartir por Bluetooth · Beta"; "de" -> "Bluetooth-Freigabe · Beta"; else -> "Berbagi Bluetooth · Beta" }, style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button({ mode = "Kirim" }, Modifier.weight(1f)) { Text(tr("Kirim")) }
-            OutlinedButton({ mode = "Terima" }, Modifier.weight(1f)) { Text(tr("Terima")) }
+private fun TransferCard(
+    title: String, badge: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
+    help: String, send: () -> Unit, receive: () -> Unit, busy: Boolean = false
+) {
+    SettingCard(title, icon, help, trailing = {
+        Text(badge, Modifier.background(Accent.copy(.12f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 9.dp, vertical = 4.dp), color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    }) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val shape = RoundedCornerShape(16.dp)
+            val btn = Modifier.weight(1f).heightIn(min = 48.dp)
+            val padding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)
+            Button(onClick = send, modifier = btn, shape = shape, contentPadding = padding, enabled = !busy) {
+                if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Icon(Icons.Default.NorthEast, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(tr("Kirim"))
+            }
+            OutlinedButton(onClick = receive, modifier = btn, shape = shape, contentPadding = padding,
+                border = BorderStroke(1.dp, Accent.copy(.55f)), enabled = !busy) {
+                Icon(Icons.Default.SouthWest, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(tr("Terima"))
+            }
         }
     }
+}
+
+@Composable
+private fun PairingStep(number: Int, label: String, complete: Boolean) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(28.dp).background(if (complete) Accent else Card2, RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.Center) {
+            if (complete) Icon(Icons.Default.Check, null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onPrimary)
+            else Text(number.toString(), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(label, style = MaterialTheme.typography.titleSmall)
+    }
+}
+
+@Composable
+internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit, restore: () -> Unit) {
+    var mode by remember { mutableStateOf<String?>(null) }
+    QuickTransfer(repo, restore)
+    TransferCard("Bluetooth", "Beta", Icons.Default.Bluetooth,
+        "Buat ID dan aktifkan Bluetooth di kedua perangkat. Pilih Terima di perangkat tujuan lalu cocokkan ID dan kode pemasangan sebelum mengirim.",
+        send = { mode = "Kirim" }, receive = { mode = "Terima" })
     val page = mode ?: return
     val ctx = LocalContext.current
     val adapter = remember { ctx.getSystemService(BluetoothManager::class.java)?.adapter }
@@ -411,21 +452,29 @@ internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit) {
         Surface(Modifier.fillMaxSize(), color = glassTint) {
             Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("${tr(page)} · Dhika", style = MaterialTheme.typography.headlineSmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Bluetooth, null, Modifier.size(30.dp), tint = Accent)
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(tr(page), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text("Bluetooth · Dhika App", color = Muted, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                HorizontalDivider(color = Line)
                 val active = session
                 if (active == null) {
                     val valid = validId.matches(id) && draft == id
-                    Text(if (valid) "✓ ID saya  @$id" else "1. Buat ID publik untuk dikenali perangkat lain.")
-                    OutlinedTextField(draft, { draft = it.take(12); error = "" }, singleLine = true,
+                    PairingStep(1, if (valid) "@$id" else "Buat ID perangkat", valid)
+                    OutlinedTextField(draft, { draft = it.take(12); error = "" }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(16.dp),
                         label = { Text("ID · 2–12 huruf, angka, _ atau -") })
                     if (!valid) Button({ id = draft; prefs.edit().putString("id", id).apply() },
                         enabled = validId.matches(draft)) { Text("Simpan ID") }
-                    Text(if (allowed) "✓ Izin perangkat tersedia" else "2. Izinkan akses perangkat sekitar.")
+                    PairingStep(2, "Akses perangkat sekitar", allowed)
                     if (!allowed) Button({ error = ""; permission.launch(permissions) }, enabled = valid) { Text("Beri izin") }
-                    Text(if (enabled) "✓ Bluetooth aktif" else "3. Nyalakan Bluetooth.")
+                    PairingStep(3, if (enabled) "Bluetooth aktif" else "Aktifkan Bluetooth", enabled)
                     if (allowed && !enabled) Button({ enable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) },
                         enabled = valid) { Text("Nyalakan Bluetooth") }
-                    if (error.isNotEmpty()) Text(error)
+                    if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
                     if (enabled && valid) {
                         Text("ID bisa sama. Cocokkan perangkat dan kode pemasangan Android di kedua ponsel.")
                         if (receive) {
@@ -434,7 +483,12 @@ internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit) {
                         } else Radar(adapter) { start(it) }
                     }
                 } else {
-                    Text("@$id · ${active.status}")
+                    Surface(shape = RoundedCornerShape(18.dp), color = Card, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("@$id", color = Accent, fontWeight = FontWeight.Bold)
+                            Text(active.status, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
                     if (!active.finished) {
                         when {
                             active.picking -> Selection(repo, active)
@@ -464,7 +518,7 @@ internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit) {
 }
 
 @Composable
-private fun QuickTransfer(repo: VaultRepository) {
+private fun QuickTransfer(repo: VaultRepository, restore: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var choosing by remember { mutableStateOf(false) }
@@ -477,14 +531,19 @@ private fun QuickTransfer(repo: VaultRepository) {
                 ?.forEach { it.delete() }
         }
     }
-    Text("Quick Share · QR", style = MaterialTheme.typography.titleMedium)
-    Text("Pilih Quick Share di menu berbagi Android, lalu gunakan kode QR jika tersedia.",
-        style = MaterialTheme.typography.bodySmall, color = Muted)
-    FilledTonalButton({ choosing = true }, Modifier.fillMaxWidth(), enabled = !preparing && !Ops.running) {
-        Text(if (preparing) "Menyiapkan paket…" else "Kirim paket terenkripsi")
-    }
-    Text("Untuk menerima, pindai QR pengirim lalu buka Pulihkan Backup dan pilih file .dhikabak.",
-        style = MaterialTheme.typography.bodySmall, color = Muted)
+    var receiving by remember { mutableStateOf(false) }
+    TransferCard("Quick Share", "QR", Icons.Default.QrCode,
+        "Pilih file dan buat password paket. Di menu Android, pilih Quick Share dan gunakan QR jika tersedia. Sampaikan password secara terpisah. Batas kirim 50 file dan 512 MiB.",
+        send = { if (Ops.running) Ops.showProgress() else choosing = true },
+        receive = { receiving = true }, busy = preparing)
+    if (receiving) VaultDialog(onDismissRequest = { receiving = false },
+        title = { Text("Quick Share · ${tr("Terima")}") },
+        text = { Text(tr("Terima paket melalui Quick Share atau pindai QR pengirim dengan kamera. Setelah selesai, pilih file .dhikabak dan masukkan password dari pengirim.")) },
+        confirmButton = { Button(onClick = {
+            receiving = false
+            if (Ops.running) Ops.showProgress() else restore()
+        }) { Text(tr("Pilih file")) } },
+        dismissButton = { CancelButton(tr("Tutup")) { receiving = false } })
     if (choosing) VaultDialog(onDismissRequest = { choosing = false },
         title = { Text("Pilih file") },
         text = { Column {
