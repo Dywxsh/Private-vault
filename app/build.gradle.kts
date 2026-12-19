@@ -1,3 +1,4 @@
+import java.util.Base64
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -9,7 +10,7 @@ android {
     buildToolsVersion = "35.0.0"
     defaultConfig {
         applicationId = "com.dhika.app"
-        minSdk = 26; targetSdk = 35; versionCode = 21; versionName = "1.4.9"
+        minSdk = 26; targetSdk = 35; versionCode = 22; versionName = "1.5.0"
     }
     signingConfigs {
         create("release") {
@@ -51,3 +52,19 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-gif:2.7.0")
 }
+
+// Keep the reference WebP lossless across text-only source uploads.
+val launcherResources = layout.buildDirectory.dir("generated/dhikaRes")
+val prepareLauncher = tasks.register("prepareLauncher") {
+    val artwork = file("launcher.b64")
+    inputs.file(artwork)
+    outputs.dir(launcherResources)
+    doLast {
+        launcherResources.get().file("drawable-xxxhdpi/dhika_holiday.webp").asFile.apply {
+            parentFile.mkdirs()
+            writeBytes(Base64.getMimeDecoder().decode(artwork.readText()))
+        }
+    }
+}
+android.sourceSets.getByName("main").res.srcDir(launcherResources)
+tasks.named("preBuild") { dependsOn(prepareLauncher) }
