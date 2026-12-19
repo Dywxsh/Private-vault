@@ -66,9 +66,11 @@ jobs:
           apk="app/build/outputs/apk/experimental/debug/app-experimental-debug.apk"
           "$tools/aapt" dump badging "$apk" | grep -Fq "package: name='com.avault.experimental'"
           permissions=$("$tools/aapt" dump permissions "$apk")
-          for blocked in android.permission.REQUEST_INSTALL_PACKAGES android.permission.BLUETOOTH android.permission.BLUETOOTH_CONNECT android.permission.BLUETOOTH_SCAN android.permission.BLUETOOTH_ADVERTISE android.permission.ACCESS_FINE_LOCATION; do
+          for blocked in android.permission.REQUEST_INSTALL_PACKAGES android.permission.INTERNET android.permission.BLUETOOTH android.permission.BLUETOOTH_ADMIN android.permission.BLUETOOTH_CONNECT android.permission.BLUETOOTH_SCAN android.permission.BLUETOOTH_ADVERTISE android.permission.ACCESS_FINE_LOCATION; do
             if [[ "$permissions" == *"$blocked"* ]]; then echo "Unexpected experimental permission: $blocked"; exit 1; fi
           done
+          manifest=$("$tools/aapt" dump xmltree "$apk" AndroidManifest.xml)
+          if [[ "$manifest" == *"ExternalViewerActivity"* ]]; then echo "External file viewer is still exported"; exit 1; fi
           cp "$apk" Avault-experimental-debug.apk
 
       - name: Upload debug APK
