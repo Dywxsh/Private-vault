@@ -505,7 +505,14 @@ class VaultRepository(private val ctx: Context) {
     fun open(f: VaultFile): File {
         val out = File(cache, "${System.nanoTime()}_${f.name}"); decryptTo(f.file, out); return out
     }
-    fun clearCache() { cache.listFiles()?.forEach { it.delete() }; thumbMem.evictAll() }
+    fun clearCache(keepTransfers: Boolean = false) {
+        cache.listFiles()?.forEach { file ->
+            // Imports and restores remove their own staging files in finally.
+            val staging = file.name.startsWith("imp_") || file.name.startsWith("rst_")
+            if (!keepTransfers || !staging) file.delete()
+        }
+        thumbMem.evictAll()
+    }
 
     /** Mengganti thumbnail CBZ dengan halaman yang dipilih pengguna dari dalam arsip. */
     fun setComicCover(f: VaultFile, entryName: String): Boolean {
