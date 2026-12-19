@@ -27,14 +27,14 @@ android {
             dimension = "edition"
             applicationId = "com.dhika.app"
             buildConfigField("boolean", "IS_EXPERIMENTAL", "false")
-            buildConfigField("String", "APP_BRAND", "\\"Dhika App\\"")
+            buildConfigField("String", "APP_BRAND", "\"Dhika App\"")
         }
         create("experimental") {
             dimension = "edition"
             applicationId = "com.avault.experimental"
             versionNameSuffix = "-experimental"
             buildConfigField("boolean", "IS_EXPERIMENTAL", "true")
-            buildConfigField("String", "APP_BRAND", "\\"Avault\\"")
+            buildConfigField("String", "APP_BRAND", "\"Avault\"")
         }
     }
     buildTypes {
