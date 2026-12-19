@@ -360,7 +360,7 @@ internal fun TagEditor(repo: VaultRepository, files: List<VaultFile>, cancel: ()
 internal fun GlassActions(expanded: Boolean, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     if (!expanded) return
     androidx.compose.ui.window.Dialog(onDismissRequest = dismiss, properties = androidx.compose.ui.window.DialogProperties(
-        usePlatformDefaultWidth = false, securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn)) {
+        usePlatformDefaultWidth = false, securePolicy = androidx.compose.ui.window.SecureFlagPolicy.Inherit)) {
         FrostWindow()
         Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = dismiss)
             .safeDrawingPadding().padding(horizontal = 14.dp, vertical = 58.dp), contentAlignment = Alignment.TopEnd) {
