@@ -21,16 +21,24 @@ android {
         }
     }
     buildFeatures { compose = true; buildConfig = true }
-    buildTypes {
-        debug {
-            applicationIdSuffix = ".experimental"
+    flavorDimensions += "edition"
+    productFlavors {
+        create("stable") {
+            dimension = "edition"
+            applicationId = "com.dhika.app"
+            buildConfigField("boolean", "IS_EXPERIMENTAL", "false")
+            buildConfigField("String", "APP_BRAND", "\\"Dhika App\\"")
+        }
+        create("experimental") {
+            dimension = "edition"
+            applicationId = "com.avault.experimental"
             versionNameSuffix = "-experimental"
             buildConfigField("boolean", "IS_EXPERIMENTAL", "true")
-            buildConfigField("String", "APP_BRAND", "\"Avault\"")
+            buildConfigField("String", "APP_BRAND", "\\"Avault\\"")
         }
+    }
+    buildTypes {
         release {
-            buildConfigField("boolean", "IS_EXPERIMENTAL", "false")
-            buildConfigField("String", "APP_BRAND", "\"Dhika App\"")
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
