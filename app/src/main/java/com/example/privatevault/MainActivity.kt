@@ -1,6 +1,9 @@
 package com.example.privatevault
 
 import android.os.Bundle
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Alignment
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -40,6 +43,7 @@ sealed interface Screen {
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        loadLanguage(this)
         // Android 8/9 memerlukan izin tulis untuk folder publik Downloads.
         // Android 10+ memakai MediaStore sehingga tidak meminta izin storage luas.
         if (Build.VERSION.SDK_INT <= 28 &&
@@ -124,7 +128,9 @@ class MainActivity : FragmentActivity() {
                     var requestImport by remember { mutableStateOf(false) }
                     val rootTab = screen == Screen.Home || screen == Screen.RootFiles || screen == Screen.Fav || screen == Screen.Settings
                     val frost = if (rootTab) rememberDockFrost() else null
+                    val progressGlass = rememberDockFrost()
                     Scaffold(
+                        modifier = progressGlass.source,
                         containerColor = Bg,
                         bottomBar = {
                             if (frost != null) VaultNavigation(frost, screen, { requestImport = false; screen = it }) {
@@ -185,7 +191,7 @@ class MainActivity : FragmentActivity() {
                     }
                     if (playInstall) PlayUpdates(this@MainActivity, playRequest)
                     if (availableUpdate == null && screen == Screen.Home) FeatureNotes()
-                    OpsHost() // dialog progres/hasil backup & pemulihan
+                    CompositionLocalProvider(LocalProgressGlass provides progressGlass) { OpsHost() } // dialog progres/hasil backup & pemulihan
                     if (availableUpdate != null || checkFailed) UpdatePrompt(this@MainActivity, availableUpdate) {
                         availableUpdate = null
                         checkFailed = false
@@ -201,7 +207,9 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        loadLanguage(this)
+        // Only external documents may be captured. The vault window stays secure.
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
         val sources = runCatching {
             when (intent.action) {
                 Intent.ACTION_VIEW -> listOfNotNull(intent.data)
@@ -217,25 +225,41 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
         setContent {
             VaultTheme {
                 var index by remember { mutableIntStateOf(0) }
-                Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        IconButton(onClick = { finish() }) { Icon(Icons.Default.Close, "Tutup") }
-                        Text("Pratinjau · ${index + 1}/${sources.size}", Modifier.weight(1f))
-                        IconButton(enabled = index > 0, onClick = { index-- }) { Icon(Icons.Default.ChevronLeft, "Sebelumnya") }
-                        IconButton(enabled = index < sources.lastIndex, onClick = { index++ }) { Icon(Icons.Default.ChevronRight, "Berikutnya") }
+                var controls by remember(index) { mutableStateOf(true) }
+                val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                LaunchedEffect(controls) {
+                    bars.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    val mask = androidx.core.view.WindowInsetsCompat.Type.systemBars()
+                    if (controls) bars.show(mask) else bars.hide(mask)
+                }
+                Box(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding(), Alignment.Center) {
+                    key(index) { Preview(sources[index], controls) { controls = it } }
+                    androidx.compose.animation.AnimatedVisibility(controls, Modifier.align(Alignment.TopCenter),
+                        enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+                        Surface(Modifier.fillMaxWidth().padding(10.dp), shape = androidx.compose.foundation.shape.CircleShape,
+                            color = Color(0xCF101827), contentColor = Color.White) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { finish() }) { Icon(Icons.Default.Close, tr("Tutup")) }
+                                Text(tr("Pratinjau"), Modifier.weight(1f), maxLines = 1)
+                                if (sources.size > 1) {
+                                    IconButton(enabled = index > 0, onClick = { index-- }) { Icon(Icons.Default.ChevronLeft, "Sebelumnya") }
+                                    Text("${index + 1}/${sources.size}")
+                                    IconButton(enabled = index < sources.lastIndex, onClick = { index++ }) { Icon(Icons.Default.ChevronRight, "Berikutnya") }
+                                }
+                            }
+                        }
                     }
-                    key(index) { Preview(sources[index]) }
                 }
             }
         }
     }
 
     @Composable
-    private fun Preview(uri: Uri) {
+    private fun Preview(uri: Uri, controls: Boolean, showControls: (Boolean) -> Unit) {
         var ready by remember { mutableStateOf<File?>(null) }
         var failed by remember { mutableStateOf(false) }
-        var vertical by remember { mutableStateOf(true) }
-        var controls by remember { mutableStateOf(true) }
+        val prefs = remember { getSharedPreferences("appearance", 0) }
+        var vertical by remember { mutableStateOf(prefs.getBoolean("externalVertical", true)) }
         LaunchedEffect(uri) {
             var temp: File? = null
             try {
@@ -286,11 +310,13 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
         }
         val file = ready
         when {
-            failed -> Text("File tidak didukung, terlalu besar, atau tidak dapat dibaca.")
+            failed -> Text("File tidak didukung, terlalu besar, atau tidak dapat dibaca.", color = Color.White)
             file == null -> CircularProgressIndicator()
-            file.extension == "cbz" -> CbzReader(file, null, null, vertical, { vertical = it },
-                controlsVisible = controls, onToggleControls = { controls = !controls })
-            else -> ZoomImage(file)
+            file.extension == "cbz" -> CbzReader(file, null, null, vertical, {
+                vertical = it
+                prefs.edit().putBoolean("externalVertical", it).apply()
+            }, onInteraction = { showControls(false) }, controlsVisible = controls, onToggleControls = { showControls(!controls) })
+            else -> ZoomImage(file, onInteraction = { showControls(false) }, onTap = { showControls(!controls) })
         }
     }
 }
