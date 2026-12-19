@@ -796,10 +796,17 @@ class VaultRepository(private val ctx: Context) {
      */
     data class BackupPlan(val dirs: List<File>, val entries: List<VaultFile>, val stamps: Set<String>, val full: Boolean)
 
-    private fun stamp(item: VaultFile): String {
+    private fun stamp(item: VaultFile, legacy: Boolean = false, favorite: Boolean = isFav(item),
+                      cover: String = coverOf(item).orEmpty()): String {
         val f = item.file
         val metadata = "${f.relativeTo(root).path}\u0000${f.length()}\u0000${f.lastModified()}"
-        return Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(metadata.toByteArray()), Base64.NO_WRAP)
+        // Vault media are immutable. Replacing a file changes its inode even if
+        // a restore preserves the old timestamp and length. No media decoding needed.
+        val marker = if (legacy) metadata else {
+            val inode = android.system.Os.stat(f.absolutePath).st_ino
+            "$metadata\u0000$inode\u0000$favorite\u0000$cover"
+        }
+        return Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(marker.toByteArray()), Base64.NO_WRAP)
     }
 
     fun planBackup(selected: Set<File>? = null, items: List<VaultFile>? = null): BackupPlan {
@@ -814,16 +821,28 @@ class VaultRepository(private val ctx: Context) {
         val files = items ?: (if (selected == null) rootFiles() else emptyList()) + dirs.flatMap { files(it) }
         require(files.all { (it.file.parentFile == root || it.file.parentFile in dirs) && it.file.isFile })
         val full = selected == null && items == null
-        return BackupPlan(dirs, files, if (full) files.mapTo(mutableSetOf(), ::stamp) else emptySet(), full)
+        return BackupPlan(dirs, files, if (full) files.mapTo(mutableSetOf()) { stamp(it) } else emptySet(), full)
     }
 
     fun recordBackup(plan: BackupPlan) {
-        if (plan.full) prefs.edit { putStringSet("full_backup_stamps", plan.stamps) }
+        if (!plan.full) return
+        prefs.edit {
+            putStringSet("full_backup_stamps", plan.stamps)
+            putLong("full_backup_completed_at", System.currentTimeMillis())
+        }
     }
 
-    fun pendingBackupCount(): Pair<Int, Boolean> {
+    data class BackupStatus(val pending: List<VaultFile>, val recorded: Boolean, val completedAt: Long)
+
+    fun backupStatus(): BackupStatus {
         val previous = prefs.getStringSet("full_backup_stamps", null)
-        return allFiles().count { previous == null || stamp(it) !in previous } to (previous != null)
+        val completedAt = prefs.getLong("full_backup_completed_at", 0L)
+        val pending = allFiles().filter { file ->
+            previous == null || runCatching {
+                stamp(file, legacy = completedAt == 0L) !in previous
+            }.getOrDefault(true)
+        }
+        return BackupStatus(pending, previous != null, completedAt)
     }
 
     fun backupTo(out: OutputStream, password: CharArray, report: (Float, String) -> Unit,
@@ -842,13 +861,15 @@ class VaultRepository(private val ctx: Context) {
         val buf = ByteArray(BackupCrypto.CHUNK)
         all.forEachIndexed { i, vf ->
             check()
-            if (plan.full && stamp(vf) !in plan.stamps) throw IOException("File berubah saat pencadangan.")
+            val favorite = vf.file.absolutePath in favs
+            val cover = coverOf(vf).orEmpty()
+            if (plan.full && stamp(vf, favorite = favorite, cover = cover) !in plan.stamps) throw IOException("File berubah saat pencadangan.")
             report(doneBytes.toFloat() / totalBytes, "${i + 1} / ${all.size} • ${vf.name}")
             data.writeUTF(if (vf.file.parentFile == root) "" else vf.file.parentFile?.name.orEmpty())
             data.writeUTF(vf.name)
-            data.writeBoolean(vf.file.absolutePath in favs)
+            data.writeBoolean(favorite)
             data.writeLong(vf.file.lastModified())
-            data.writeUTF(coverOf(vf) ?: "")
+            data.writeUTF(cover)
             enc(vf.file).openFileInput().use { input ->
                 while (true) {
                     val r = input.read(buf)
