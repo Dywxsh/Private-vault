@@ -20,8 +20,17 @@ android {
             keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: ""
         }
     }
+    buildFeatures { compose = true; buildConfig = true }
     buildTypes {
+        debug {
+            applicationIdSuffix = ".experimental"
+            versionNameSuffix = "-experimental"
+            buildConfigField("boolean", "IS_EXPERIMENTAL", "true")
+            buildConfigField("String", "APP_BRAND", "\"Avault\"")
+        }
         release {
+            buildConfigField("boolean", "IS_EXPERIMENTAL", "false")
+            buildConfigField("String", "APP_BRAND", "\"Dhika App\"")
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -29,7 +38,6 @@ android {
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
 }
 dependencies {
     implementation("com.google.android.play:app-update:2.1.0")
