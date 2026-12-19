@@ -784,8 +784,8 @@ class VaultRepository(private val ctx: Context) {
     data class RestoreResult(val restored: Int, val skipped: Int)
 
     /**
-     * Tulis seluruh brankas (folder, file, favorit, tanggal) ke satu file backup terenkripsi password.
-     * Sampah tidak ikut. [check] dipanggil rutin agar proses bisa dibatalkan.
+     * Snapshot folder dan file terpilih atau seluruh brankas.
+     * Sampah tidak ikut. Hanya backup penuh yang memperbarui daftar pembanding.
      */
     data class BackupPlan(val dirs: List<File>, val entries: List<VaultFile>, val stamps: Set<String>, val full: Boolean)
 
@@ -831,6 +831,7 @@ class VaultRepository(private val ctx: Context) {
         data.writeInt(folderList.size); folderList.forEach { data.writeUTF(it.name) }
         data.writeInt(all.size)
         var doneBytes = 0L
+        var nextReport = 0L
         val buf = ByteArray(BackupCrypto.CHUNK)
         all.forEachIndexed { i, vf ->
             check()
@@ -847,6 +848,10 @@ class VaultRepository(private val ctx: Context) {
                     if (r < 0) break
                     data.writeInt(r); data.write(buf, 0, r)
                     doneBytes += r
+                    if (doneBytes >= nextReport) {
+                        report((doneBytes.toFloat() / totalBytes).coerceAtMost(.99f), "${i + 1} / ${all.size} • ${vf.name}")
+                        nextReport = doneBytes + maxOf(262144L, totalBytes / 400)
+                    }
                     check()
                 }
             }
@@ -855,10 +860,11 @@ class VaultRepository(private val ctx: Context) {
         data.writeUTF("END")
         data.flush()
         writer.finish()
+        report(1f, "${all.size} file")
         return all.size
     }
 
-    /** Pulihkan file backup: tiap file dienkripsi ulang dengan kunci perangkat ini. File yang sudah ada dilewati. */
+    /** Pulihkan file backup: tiap file dienkripsi ulang dengan kunci perangkat ini. Konten identik dengan nama sama dilewati, konflik nama diberi nomor. */
     fun restoreFrom(input: InputStream, password: CharArray, report: (Float, String) -> Unit, check: () -> Unit): RestoreResult {
         val data = DataInputStream(BackupCrypto.Reader(input, password))
         if (data.readUTF() != "DHIKA-BACKUP") throw IOException("Bukan file backup Dhika App")
@@ -909,6 +915,7 @@ class VaultRepository(private val ctx: Context) {
         }
         if (data.readUTF() != "END") throw IOException("Backup tidak lengkap")
         if (newFavs.isNotEmpty()) prefs.edit { putStringSet("fav", prefs.getStringSet("fav", emptySet())!! + newFavs) }
+        report(1f, "$restored file dipulihkan")
         return RestoreResult(restored, skipped)
     }
 
