@@ -216,7 +216,7 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
                         repo.setFav(current, favorite)
                         onChanged()
                     }) { Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favorit", tint = if (favorite) Color(0xFFFF6685) else Color.White) }
-                    IconButton(onClick = { export(listOf(current)) }, enabled = !Ops.running) {
+                    if (current.type != MediaType.COMIC) IconButton(onClick = { export(listOf(current)) }, enabled = !Ops.running) {
                         Icon(Icons.Default.FileDownload, "Keluarkan file", tint = Color.White)
                     }
                     IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Hapus", tint = Color.White) }
@@ -761,47 +761,65 @@ private fun CbzReaderContent(
     val scope = rememberCoroutineScope()
     val currentIndex = if (verticalMode) verticalListState.firstVisibleItemIndex else pager.currentPage
 
-    var saving by remember(book) { mutableStateOf(false) }
+    val transfers = if (fullscreen) PreviewOps else Ops
     var exportMenu by remember(book) { mutableStateOf(false) }
     var exportRange by remember(book) { mutableStateOf(0..0) }
-    val exportContext = LocalContext.current
+    val exportContext = LocalContext.current.applicationContext
     val destination = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
-        if (uri != null && !saving) {
-            saving = true
-            scope.launch {
-                var saved = 0
-                val message = try {
-                    withContext(Dispatchers.IO) {
+        if (uri != null) {
+            // Open an independent handle before the viewer can remove its temporary file.
+            // No exported page depends on the reader's extraction directory.
+            val archive = runCatching { ZipFile(file) }.getOrNull()
+            if (archive == null) {
+                transfers.result = "Arsip tidak dapat dibuka kembali."
+            } else {
+                val range = exportRange
+                transfers.start("Menyimpan halaman CBZ", cleanup = { archive.close() }) { report ->
+                    val total = range.count()
+                    var saved = 0
+                    try {
                         val target = requireNotNull(androidx.documentfile.provider.DocumentFile.fromTreeUri(exportContext, uri))
                         val prefix = "Dhika-${System.currentTimeMillis()}"
-                        for (i in exportRange) {
+                        val buffer = ByteArray(65536)
+                        for (i in range) {
                             kotlinx.coroutines.yield()
-                            val page = book.pages[i]
-                            check(book.ensureExtracted(page))
-                            val ext = page.name.substringAfterLast('.').lowercase()
+                            val name = names[i]
+                            val entry = requireNotNull(archive.getEntry(name))
+                            val ext = name.substringAfterLast('.').lowercase()
                             require(ext in setOf("jpg","jpeg","png","webp","gif","bmp","avif","heic","heif"))
                             val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
                             val doc = requireNotNull(target.createFile(mime, "$prefix-${(i+1).toString().padStart(4,'0')}.$ext"))
                             try {
-                                requireNotNull(exportContext.contentResolver.openOutputStream(doc.uri)).use { out ->
-                                    page.file.inputStream().use { it.copyTo(out) }
+                                archive.getInputStream(entry).use { input ->
+                                    requireNotNull(exportContext.contentResolver.openOutputStream(doc.uri)).use { out ->
+                                        var remaining = entry.size
+                                        while (true) {
+                                            kotlinx.coroutines.yield()
+                                            val n = input.read(buffer)
+                                            if (n < 0) break
+                                            remaining -= n
+                                            check(remaining >= 0)
+                                            out.write(buffer, 0, n)
+                                        }
+                                        check(remaining == 0L)
+                                    }
                                 }
-                                saved++
                             } catch (e: Exception) {
                                 runCatching { doc.delete() }
                                 throw e
                             }
+                            saved++
+                            report(saved.toFloat() / total, "$saved dari $total halaman")
                         }
+                        "$saved halaman disimpan"
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        "Penyimpanan terhenti. $saved dari $total halaman berhasil disimpan."
                     }
-                    "$saved halaman disimpan"
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    "Penyimpanan terhenti. $saved halaman berhasil disimpan."
-                } finally { saving = false }
-                android.widget.Toast.makeText(exportContext, message, android.widget.Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
@@ -923,7 +941,7 @@ private fun CbzReaderContent(
             enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) { Box(Modifier.fillMaxSize()) {
             // Zoom tetap aktif lewat pinch dua jari dan ketuk dua kali; tombol samping dihilangkan.
             Row(
-                Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 10.dp else 76.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState())
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState())
                     .background(Color(0xCC101827), androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
                     .padding(horizontal = 8.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -939,16 +957,15 @@ private fun CbzReaderContent(
                 }
                 FilterChip(selected = !verticalMode, onClick = { setVertical(false) }, colors = contrast, label = { Text(tr("Geser")) })
                 FilterChip(selected = verticalMode, onClick = { setVertical(true) }, colors = contrast, label = { Text(tr("Gulir")) })
-                IconButton({ exportMenu = true }, Modifier.size(36.dp), enabled = !saving) {
-                    if (saving) CircularProgressIndicator(Modifier.size(20.dp))
-                    else Icon(Icons.Default.FileDownload, "Simpan halaman", tint = Color.White)
+                IconButton({ if (transfers.running) transfers.showProgress() else exportMenu = true }, Modifier.size(36.dp)) {
+                    Icon(Icons.Default.FileDownload, "Simpan halaman", tint = Color.White)
                 }
                 if (onSetCover != null) IconButton(onClick = { coverCandidate = names[currentIndex.coerceIn(0, names.lastIndex)] }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.AddPhotoAlternate, "Jadikan sampul", tint = Color.White)
                 }
             }
             Row(
-                Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 70.dp else 136.dp).widthIn(max = 360.dp).fillMaxWidth(if (fullscreen) .72f else .90f)
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).widthIn(max = 360.dp).fillMaxWidth(if (fullscreen) .72f else .90f)
                     .background(Color(0xDD101827), androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
