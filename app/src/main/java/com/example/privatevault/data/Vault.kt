@@ -54,6 +54,43 @@ class VaultRepository(private val ctx: Context) {
     private val trashPrefs = ctx.getSharedPreferences("vault_trash", Context.MODE_PRIVATE)
     private val prefs = ctx.getSharedPreferences("vault_meta", Context.MODE_PRIVATE)
     private val master by lazy { MasterKey.Builder(ctx).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build() }
+    private val labels by lazy {
+        EncryptedSharedPreferences.create(ctx, "vault_labels", master,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+    }
+
+    fun tagIndex() = labels.all.mapValues { (_, tags) -> (tags as? Set<*>)?.joinToString(" ").orEmpty() }
+
+    fun tagCounts(files: List<VaultFile>): Map<String, Int> {
+        val counts = sortedMapOf<String, Int>()
+        for (item in files.distinctBy { it.file.absolutePath }) {
+            for (tag in labels.getStringSet(item.file.absolutePath, emptySet()).orEmpty()) {
+                counts[tag] = counts.getOrDefault(tag, 0) + 1
+            }
+        }
+        return counts
+    }
+
+    fun tagFiles(files: List<VaultFile>, tags: Set<String>, removeTags: Boolean) {
+        labels.edit {
+            files.filter { it.file.isFile }.forEach {
+                val path = it.file.absolutePath
+                val old = labels.getStringSet(path, emptySet()).orEmpty()
+                val updated = if (removeTags) old - tags else old + tags
+                if (updated.isEmpty()) remove(path) else putStringSet(path, updated)
+            }
+        }
+    }
+
+    private fun relocateTags(from: File, to: File?) {
+        val tags = labels.getStringSet(from.absolutePath, null) ?: return
+        labels.edit {
+            remove(from.absolutePath)
+            if (to != null) putStringSet(to.absolutePath, tags)
+        }
+    }
+
     private val thumbMem = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
@@ -123,6 +160,7 @@ class VaultRepository(private val ctx: Context) {
         if (target.exists()) return false
         val oldPrefix = f.absolutePath + File.separator
         if (!f.renameTo(target)) return false
+        labels.all.keys.filter { it.startsWith(oldPrefix) }.forEach { relocateTags(File(it), File(target, it.removePrefix(oldPrefix))) }
         // Favorit disimpan berdasarkan path, jadi harus ikut diperbarui ke nama folder baru.
         val favs = prefs.getStringSet("fav", emptySet())!!
         if (favs.any { it.startsWith(oldPrefix) }) {
@@ -245,6 +283,7 @@ class VaultRepository(private val ctx: Context) {
             setCoverEntry(f.file, null)
             noneMarker(f.file).delete()
             val favs = prefs.getStringSet("fav", emptySet())!!.toMutableSet()
+            relocateTags(f.file, dest)
             if (favs.remove(f.file.absolutePath)) { favs.add(dest.absolutePath); prefs.edit { putStringSet("fav", favs) } }
             thumbMem.remove(f.file.absolutePath)
             true
@@ -275,6 +314,7 @@ class VaultRepository(private val ctx: Context) {
             val thumb = thumbFile(f.file)
             val trashThumb = File(trashDir, dest.name + ".thumb")
             if (thumb.isFile && reencryptFile(thumb, trashThumb)) thumb.delete()
+            relocateTags(f.file, dest)
             val deletedAt = System.currentTimeMillis()
             val encodedFolder = Base64.encodeToString(originalFolder.toByteArray(), Base64.NO_WRAP)
             val encodedName = Base64.encodeToString(f.name.toByteArray(), Base64.NO_WRAP)
@@ -338,6 +378,7 @@ class VaultRepository(private val ctx: Context) {
         if (!folder.isDirectory) return false
         val dest = unique(folder, originalName)
         if (!item.file.renameTo(dest)) return false
+        relocateTags(item.file, dest)
         val oldThumb = File(trashDir, item.file.name + ".thumb")
         if (oldThumb.isFile && reencryptFile(oldThumb, thumbFile(dest))) oldThumb.delete()
         trashPrefs.edit { remove(item.file.name) }
@@ -346,6 +387,7 @@ class VaultRepository(private val ctx: Context) {
 
     fun permanentlyDelete(item: TrashedFile): Boolean {
         if (!item.file.delete() && item.file.exists()) return false
+        relocateTags(item.file, null)
         File(trashDir, item.file.name + ".thumb").delete()
         trashPrefs.edit { remove(item.file.name) }
         return true
@@ -358,7 +400,7 @@ class VaultRepository(private val ctx: Context) {
      * Sumber di brankas hanya dihapus setelah salinan tujuan selesai ditulis dan dipublikasikan.
      * Jika ekspor gagal, file terenkripsi di brankas tetap dipertahankan.
      */
-    fun exportToDownloads(files: List<VaultFile>, shouldContinue: () -> Boolean = { true }, onProgress: (Int, Int, String) -> Unit = { _, _, _ -> }): ExportResult {
+    fun exportToDownloads(files: List<VaultFile>, move: Boolean, shouldContinue: () -> Boolean = { true }, onProgress: (Int, Int, String) -> Unit = { _, _, _ -> }): ExportResult {
         var exported = 0
         var failed = 0
         val relativePath = Environment.DIRECTORY_DOWNLOADS + "/Dhika App/"
@@ -390,7 +432,7 @@ class VaultRepository(private val ctx: Context) {
                     val publish = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                     if (ctx.contentResolver.update(mediaUri!!, publish, null, null) <= 0)
                         throw IOException("Tidak dapat menyelesaikan file tujuan")
-                    if (!item.file.delete()) throw IOException("File berhasil diekspor, tetapi sumber belum dapat dihapus")
+
                 } else {
                     if (!legacyDir.exists() && !legacyDir.mkdirs()) throw IOException("Tidak dapat membuat folder Downloads/Dhika App")
                     legacyTarget = unique(legacyDir, item.name)
@@ -400,14 +442,21 @@ class VaultRepository(private val ctx: Context) {
                     }
                     if (copied <= 0L || !legacyTemp!!.renameTo(legacyTarget!!))
                         throw IOException("Gagal menyelesaikan file tujuan")
-                    if (!item.file.delete()) throw IOException("File berhasil diekspor, tetapi sumber belum dapat dihapus")
+
                 }
+                if (!move) {
+                    exported++
+                    onProgress(index + 1, files.size, item.name)
+                    return@forEachIndexed
+                }
+                if (!item.file.delete()) throw IOException("Sumber tidak dapat dihapus")
                 // Hapus juga salinan dekripsi sementara yang mungkin tersisa setelah file pernah dibuka.
                 cache.listFiles()?.filter { it.isFile && it.name.endsWith("_${item.name}") }?.forEach { it.delete() }
                 thumbFile(item.file).delete()
                 thumbMem.remove(item.file.absolutePath)
                 val favs = prefs.getStringSet("fav", emptySet())!!.toMutableSet()
                 if (favs.remove(item.file.absolutePath)) prefs.edit { putStringSet("fav", favs) }
+                relocateTags(item.file, null)
                 exported++
             } catch (_: Exception) {
                 // Jika sumber masih ada, hapus salinan parsial/duplikat agar sumber tetap menjadi satu-satunya salinan.
@@ -456,7 +505,14 @@ class VaultRepository(private val ctx: Context) {
     fun open(f: VaultFile): File {
         val out = File(cache, "${System.nanoTime()}_${f.name}"); decryptTo(f.file, out); return out
     }
-    fun clearCache() { cache.listFiles()?.forEach { it.delete() }; thumbMem.evictAll() }
+    fun clearCache(keepTransfers: Boolean = false) {
+        cache.listFiles()?.forEach { file ->
+            // Imports and restores remove their own staging files in finally.
+            val staging = file.name.startsWith("imp_") || file.name.startsWith("rst_")
+            if (!keepTransfers || !staging) file.delete()
+        }
+        thumbMem.evictAll()
+    }
 
     /** Mengganti thumbnail CBZ dengan halaman yang dipilih pengguna dari dalam arsip. */
     fun setComicCover(f: VaultFile, entryName: String): Boolean {
@@ -735,12 +791,64 @@ class VaultRepository(private val ctx: Context) {
     data class RestoreResult(val restored: Int, val skipped: Int)
 
     /**
-     * Tulis seluruh brankas (folder, file, favorit, tanggal) ke satu file backup terenkripsi password.
-     * Sampah tidak ikut. [check] dipanggil rutin agar proses bisa dibatalkan.
+     * Snapshot folder dan file terpilih atau seluruh brankas.
+     * Sampah tidak ikut. Hanya backup penuh yang memperbarui daftar pembanding.
      */
-    fun backupTo(out: OutputStream, password: CharArray, report: (Float, String) -> Unit, check: () -> Unit): Int {
-        val folderList = folders()
-        val all = rootFiles() + folderList.flatMap { files(it) }
+    data class BackupPlan(val dirs: List<File>, val entries: List<VaultFile>, val stamps: Set<String>, val full: Boolean)
+
+    private fun stamp(item: VaultFile, legacy: Boolean = false, favorite: Boolean = isFav(item),
+                      cover: String = coverOf(item).orEmpty()): String {
+        val f = item.file
+        val metadata = "${f.relativeTo(root).path}\u0000${f.length()}\u0000${f.lastModified()}"
+        // Vault media are immutable. Replacing a file changes its inode even if
+        // a restore preserves the old timestamp and length. No media decoding needed.
+        val marker = if (legacy) metadata else {
+            val inode = android.system.Os.stat(f.absolutePath).st_ino
+            "$metadata\u0000$inode\u0000$favorite\u0000$cover"
+        }
+        return Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(marker.toByteArray()), Base64.NO_WRAP)
+    }
+
+    fun planBackup(selected: Set<File>? = null, items: List<VaultFile>? = null): BackupPlan {
+        val available = folders()
+        val dirs = when {
+            items != null -> available.filter { d -> items.any { it.file.parentFile == d } }
+            selected != null -> available.filter { it in selected }.also {
+                require(it.isNotEmpty() && it.size == selected.size) { "Folder pilihan sudah berubah." }
+            }
+            else -> available
+        }
+        val files = items ?: (if (selected == null) rootFiles() else emptyList()) + dirs.flatMap { files(it) }
+        require(files.all { (it.file.parentFile == root || it.file.parentFile in dirs) && it.file.isFile })
+        val full = selected == null && items == null
+        return BackupPlan(dirs, files, if (full) files.mapTo(mutableSetOf()) { stamp(it) } else emptySet(), full)
+    }
+
+    fun recordBackup(plan: BackupPlan) {
+        if (!plan.full) return
+        prefs.edit {
+            putStringSet("full_backup_stamps", plan.stamps)
+            putLong("full_backup_completed_at", System.currentTimeMillis())
+        }
+    }
+
+    data class BackupStatus(val pending: List<VaultFile>, val recorded: Boolean, val completedAt: Long)
+
+    fun backupStatus(): BackupStatus {
+        val previous = prefs.getStringSet("full_backup_stamps", null)
+        val completedAt = prefs.getLong("full_backup_completed_at", 0L)
+        val pending = allFiles().filter { file ->
+            previous == null || runCatching {
+                stamp(file, legacy = completedAt == 0L) !in previous
+            }.getOrDefault(true)
+        }
+        return BackupStatus(pending, previous != null, completedAt)
+    }
+
+    fun backupTo(out: OutputStream, password: CharArray, report: (Float, String) -> Unit,
+        plan: BackupPlan, check: () -> Unit): Int {
+        val folderList = plan.dirs
+        val all = plan.entries
         val totalBytes = all.sumOf { it.file.length() }.coerceAtLeast(1L)
         val favs = prefs.getStringSet("fav", emptySet())!!
         val writer = BackupCrypto.Writer(out, password)
@@ -749,21 +857,29 @@ class VaultRepository(private val ctx: Context) {
         data.writeInt(folderList.size); folderList.forEach { data.writeUTF(it.name) }
         data.writeInt(all.size)
         var doneBytes = 0L
+        var nextReport = 0L
         val buf = ByteArray(BackupCrypto.CHUNK)
         all.forEachIndexed { i, vf ->
             check()
+            val favorite = vf.file.absolutePath in favs
+            val cover = coverOf(vf).orEmpty()
+            if (plan.full && stamp(vf, favorite = favorite, cover = cover) !in plan.stamps) throw IOException("File berubah saat pencadangan.")
             report(doneBytes.toFloat() / totalBytes, "${i + 1} / ${all.size} • ${vf.name}")
             data.writeUTF(if (vf.file.parentFile == root) "" else vf.file.parentFile?.name.orEmpty())
             data.writeUTF(vf.name)
-            data.writeBoolean(vf.file.absolutePath in favs)
+            data.writeBoolean(favorite)
             data.writeLong(vf.file.lastModified())
-            data.writeUTF(coverOf(vf) ?: "")
+            data.writeUTF(cover)
             enc(vf.file).openFileInput().use { input ->
                 while (true) {
                     val r = input.read(buf)
                     if (r < 0) break
                     data.writeInt(r); data.write(buf, 0, r)
                     doneBytes += r
+                    if (doneBytes >= nextReport) {
+                        report((doneBytes.toFloat() / totalBytes).coerceAtMost(.99f), "${i + 1} / ${all.size} • ${vf.name}")
+                        nextReport = doneBytes + maxOf(262144L, totalBytes / 400)
+                    }
                     check()
                 }
             }
@@ -772,10 +888,11 @@ class VaultRepository(private val ctx: Context) {
         data.writeUTF("END")
         data.flush()
         writer.finish()
+        report(1f, "${all.size} file")
         return all.size
     }
 
-    /** Pulihkan file backup: tiap file dienkripsi ulang dengan kunci perangkat ini. File yang sudah ada dilewati. */
+    /** Pulihkan file backup: tiap file dienkripsi ulang dengan kunci perangkat ini. Konten identik dengan nama sama dilewati, konflik nama diberi nomor. */
     fun restoreFrom(input: InputStream, password: CharArray, report: (Float, String) -> Unit, check: () -> Unit): RestoreResult {
         val data = DataInputStream(BackupCrypto.Reader(input, password))
         if (data.readUTF() != "DHIKA-BACKUP") throw IOException("Bukan file backup Dhika App")
@@ -795,7 +912,7 @@ class VaultRepository(private val ctx: Context) {
             // Nama dari file backup tidak dipercaya: cegah path traversal dan jenis file tak dikenal.
             val folder: File? = if (folderName.isEmpty()) root else safeFolderName(folderName)?.let { File(root, it) }
             val validName = name.isNotBlank() && File(name).name == name && VaultFile(File(name)).type != null
-            val wanted = folder != null && validName && !File(folder, name).exists()
+            val wanted = folder != null && validName
             val tmp = if (wanted) File(cache, "rst_${System.nanoTime()}.${name.substringAfterLast('.')}") else null
             try {
                 val sink = tmp?.outputStream()
@@ -810,6 +927,10 @@ class VaultRepository(private val ctx: Context) {
                 } finally { sink?.close() }
                 if (tmp != null && folder != null) {
                     folder.mkdirs()
+                    if (hasMatchingCopy(folder, name, tmp, check)) {
+                        skipped++
+                        continue
+                    }
                     val ok = runCatching {
                         val dest = store(tmp, folder, name, cover.ifEmpty { null })
                         if (modified > 0) dest.setLastModified(modified)
@@ -822,7 +943,42 @@ class VaultRepository(private val ctx: Context) {
         }
         if (data.readUTF() != "END") throw IOException("Backup tidak lengkap")
         if (newFavs.isNotEmpty()) prefs.edit { putStringSet("fav", prefs.getStringSet("fav", emptySet())!! + newFavs) }
+        report(1f, "$restored file dipulihkan")
         return RestoreResult(restored, skipped)
+    }
+
+    // Check only the requested name and its numbered copies, within this folder.
+    private fun hasMatchingCopy(dir: File, name: String, plain: File, check: () -> Unit): Boolean {
+        val original = File(dir, name)
+        if (!original.isFile) return false
+        val prefix = original.nameWithoutExtension + "_"
+        val suffix = "." + original.extension
+        fun digest(input: InputStream): ByteArray = input.use {
+            val hash = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(65536)
+            while (true) {
+                check()
+                val n = it.read(buffer)
+                if (n < 0) break
+                hash.update(buffer, 0, n)
+            }
+            hash.digest()
+        }
+        val incoming = digest(plain.inputStream())
+        fun same(file: File): Boolean = try {
+            incoming.contentEquals(digest(enc(file).openFileInput()))
+        } catch (e: java.util.concurrent.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+        if (same(original)) return true
+        return dir.listFiles().orEmpty().any { candidate ->
+            val n = candidate.name
+            n.startsWith(prefix) && n.endsWith(suffix) &&
+                n.removePrefix(prefix).removeSuffix(suffix).toIntOrNull() != null &&
+                candidate.isFile && same(candidate)
+        }
     }
 
     private fun unique(dir: File, name: String): File {

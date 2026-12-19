@@ -16,6 +16,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -215,7 +216,7 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
                         repo.setFav(current, favorite)
                         onChanged()
                     }) { Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favorit", tint = if (favorite) Color(0xFFFF6685) else Color.White) }
-                    IconButton(onClick = { export(listOf(current)) }, enabled = !Ops.running) {
+                    if (current.type != MediaType.COMIC) IconButton(onClick = { export(listOf(current)) }, enabled = !Ops.running) {
                         Icon(Icons.Default.FileDownload, "Keluarkan file", tint = Color.White)
                     }
                     IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Hapus", tint = Color.White) }
@@ -657,7 +658,18 @@ class CbzBook(val dir: File, val pages: List<CbzPageInfo>, private val source: F
                 ZipFile(source).use { zip ->
                     val entry = zip.getEntry(page.name) ?: return@withLock false
                     zip.getInputStream(entry).use { input ->
-                        temp.outputStream().use { output -> input.copyTo(output, 128 * 1024) }
+                        temp.outputStream().use { output ->
+                            val buffer = ByteArray(128 * 1024)
+                            var remaining = entry.size
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                remaining -= count
+                                if (remaining < 0) throw IOException("Ukuran halaman tidak sesuai")
+                                output.write(buffer, 0, count)
+                            }
+                            if (remaining != 0L) throw IOException("Halaman komik tidak lengkap")
+                        }
                     }
                 }
                 if (!temp.renameTo(page.file)) throw IOException("Tidak dapat menyiapkan halaman komik")
@@ -685,7 +697,7 @@ fun CbzReader(
     onInteraction: () -> Unit = {},
     controlsVisible: Boolean = true,
     onToggleControls: () -> Unit = {},
-    onSetCover: (String) -> Unit = {}
+    onSetCover: ((String) -> Unit)? = null
 ) {
     val ctx = LocalContext.current
     var finished by remember(file) { mutableStateOf(false) }
@@ -740,7 +752,7 @@ private fun CbzReaderContent(
     onInteraction: () -> Unit,
     controlsVisible: Boolean,
     onToggleControls: () -> Unit,
-    onSetCover: (String) -> Unit
+    onSetCover: ((String) -> Unit)?
 ) {
     var coverCandidate by remember(file) { mutableStateOf<String?>(null) }
     val names = remember(book) { book.pages.map { it.name } }
@@ -748,6 +760,81 @@ private fun CbzReaderContent(
     val verticalListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = rememberCoroutineScope()
     val currentIndex = if (verticalMode) verticalListState.firstVisibleItemIndex else pager.currentPage
+
+    val transfers = if (fullscreen) PreviewOps else Ops
+    var exportMenu by remember(book) { mutableStateOf(false) }
+    var exportRange by remember(book) { mutableStateOf(0..0) }
+    val exportContext = LocalContext.current.applicationContext
+    val destination = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            // Open an independent handle before the viewer can remove its temporary file.
+            // No exported page depends on the reader's extraction directory.
+            val archive = runCatching { ZipFile(file) }.getOrNull()
+            if (archive == null) {
+                transfers.result = "Arsip tidak dapat dibuka kembali."
+            } else {
+                val range = exportRange
+                transfers.start("Menyimpan halaman CBZ", cleanup = { archive.close() }) { report ->
+                    val total = range.count()
+                    var saved = 0
+                    try {
+                        val target = requireNotNull(androidx.documentfile.provider.DocumentFile.fromTreeUri(exportContext, uri))
+                        val prefix = "Dhika-${System.currentTimeMillis()}"
+                        val buffer = ByteArray(65536)
+                        for (i in range) {
+                            kotlinx.coroutines.yield()
+                            val name = names[i]
+                            val entry = requireNotNull(archive.getEntry(name))
+                            val ext = name.substringAfterLast('.').lowercase()
+                            require(ext in setOf("jpg","jpeg","png","webp","gif","bmp","avif","heic","heif"))
+                            val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+                            val doc = requireNotNull(target.createFile(mime, "$prefix-${(i+1).toString().padStart(4,'0')}.$ext"))
+                            try {
+                                archive.getInputStream(entry).use { input ->
+                                    requireNotNull(exportContext.contentResolver.openOutputStream(doc.uri)).use { out ->
+                                        var remaining = entry.size
+                                        while (true) {
+                                            kotlinx.coroutines.yield()
+                                            val n = input.read(buffer)
+                                            if (n < 0) break
+                                            remaining -= n
+                                            check(remaining >= 0)
+                                            out.write(buffer, 0, n)
+                                        }
+                                        check(remaining == 0L)
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                runCatching { doc.delete() }
+                                throw e
+                            }
+                            saved++
+                            report(saved.toFloat() / total, "$saved dari $total halaman")
+                        }
+                        "$saved halaman disimpan"
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        "Penyimpanan terhenti. $saved dari $total halaman berhasil disimpan."
+                    }
+                }
+            }
+        }
+    }
+    if (exportMenu) VaultDialog(onDismissRequest = { exportMenu = false },
+        title = { Text("Simpan gambar di luar brankas") },
+        text = { Column {
+            listOf("Halaman ${currentIndex+1}" to currentIndex..currentIndex, "Semua halaman (${names.size})" to names.indices).forEach { (label, range) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = {
+                    exportMenu = false
+                    exportRange = range
+                    if (!fullscreen) ExternalFlow.active = true
+                    destination.launch(null)
+                })
+            }
+        } }, confirmButton = { CancelButton(tr("Batal")) { exportMenu = false } })
 
     // Load the current page first, then warm a small neighborhood without blocking the reader.
     LaunchedEffect(book, currentIndex) {
@@ -770,7 +857,16 @@ private fun CbzReaderContent(
     val zoom = remember(file) { CbzZoom() }
     zoom.vertical = verticalMode
     val zoomed by remember(zoom) { derivedStateOf { zoom.scale > 1.001f } }
-    LaunchedEffect(verticalMode) { zoom.reset() }
+    var lastMode by remember(file) { mutableStateOf(verticalMode) }
+    LaunchedEffect(verticalMode) {
+        zoom.reset()
+        if (verticalMode != lastMode && names.isNotEmpty()) {
+            val page = if (verticalMode) pager.currentPage else verticalListState.firstVisibleItemIndex
+            lastMode = verticalMode
+            if (verticalMode) verticalListState.scrollToItem(page.coerceIn(names.indices))
+            else pager.scrollToPage(page.coerceIn(names.indices))
+        }
+    }
     LaunchedEffect(pager.currentPage) { if (!verticalMode) zoom.reset() } // halaman baru mulai dari ukuran normal
     val density = LocalDensity.current
     val scrollConnection = remember(onInteraction) {
@@ -813,7 +909,7 @@ private fun CbzReaderContent(
         }
         if (verticalMode) {
             if (controlsVisible) Canvas(
-                Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(top = 130.dp, bottom = 96.dp).width(28.dp)
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight(.46f).width(28.dp)
                     .pointerInput(names.size) {
                         detectDragGestures(
                             onDragStart = { p ->
@@ -830,7 +926,11 @@ private fun CbzReaderContent(
             ) {
                 val h = size.height
                 val thumbH = (h / names.size.coerceAtLeast(1)).coerceAtLeast(30.dp.toPx())
-                val y = (h - thumbH) * (verticalListState.firstVisibleItemIndex.toFloat() / names.size.coerceAtLeast(1))
+                val first = verticalListState.layoutInfo.visibleItemsInfo.firstOrNull()
+                val fraction = verticalListState.firstVisibleItemScrollOffset.toFloat() / (first?.size ?: 1).coerceAtLeast(1)
+                val ratio = if (!verticalListState.canScrollForward) 1f else
+                    (verticalListState.firstVisibleItemIndex + fraction) / names.size.coerceAtLeast(1)
+                val y = (h - thumbH) * ratio.coerceIn(0f, 1f)
                 drawRoundRect(Color(0x55888888), Offset(size.width / 2 - 2.dp.toPx(), 0f),
                     androidx.compose.ui.geometry.Size(4.dp.toPx(), h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
                 drawRoundRect(Color.White, Offset(size.width / 2 - 3.dp.toPx(), y),
@@ -841,7 +941,7 @@ private fun CbzReaderContent(
             enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) { Box(Modifier.fillMaxSize()) {
             // Zoom tetap aktif lewat pinch dua jari dan ketuk dua kali; tombol samping dihilangkan.
             Row(
-                Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 10.dp else 76.dp)
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState())
                     .background(Color(0xCC101827), androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
                     .padding(horizontal = 8.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -855,20 +955,23 @@ private fun CbzReaderContent(
                         if (locked) "Buka kunci perpindahan file" else "Kunci perpindahan file",
                         tint = if (locked) Color(0xFFFFD574) else Color.White)
                 }
-                FilterChip(selected = !verticalMode, onClick = { setVertical(false) }, colors = contrast, label = { Text("Geser") })
-                FilterChip(selected = verticalMode, onClick = { setVertical(true) }, colors = contrast, label = { Text("Gulir") })
-                IconButton(onClick = { coverCandidate = names[currentIndex.coerceIn(0, names.lastIndex)] }, modifier = Modifier.size(36.dp)) {
+                FilterChip(selected = !verticalMode, onClick = { setVertical(false) }, colors = contrast, label = { Text(tr("Geser")) })
+                FilterChip(selected = verticalMode, onClick = { setVertical(true) }, colors = contrast, label = { Text(tr("Gulir")) })
+                IconButton({ if (transfers.running) transfers.showProgress() else exportMenu = true }, Modifier.size(36.dp)) {
+                    Icon(Icons.Default.FileDownload, "Simpan halaman", tint = Color.White)
+                }
+                if (onSetCover != null) IconButton(onClick = { coverCandidate = names[currentIndex.coerceIn(0, names.lastIndex)] }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.AddPhotoAlternate, "Jadikan sampul", tint = Color.White)
                 }
             }
             Row(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp)
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).widthIn(max = 360.dp).fillMaxWidth(if (fullscreen) .72f else .90f)
                     .background(Color(0xDD101827), androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                IconButton(onClick = { previous?.invoke() }, enabled = previous != null) {
+                if (toggleLock != null) IconButton(onClick = { previous?.invoke() }, enabled = previous != null) {
                     Icon(Icons.Default.SkipPrevious, "Komik sebelumnya", tint = Color.White.copy(alpha = if (previous == null) .32f else 1f))
                 }
                 Text("${currentIndex + 1}", color = Color.White)
@@ -884,7 +987,7 @@ private fun CbzReaderContent(
                     colors = SliderDefaults.colors(thumbColor = Color(0xFFB8CBFF), activeTrackColor = Color(0xFF1D69D8), inactiveTrackColor = Color(0xFF667085))
                 )
                 Text("${names.size}", color = Color.White)
-                IconButton(onClick = { next?.invoke() }, enabled = next != null) {
+                if (toggleLock != null) IconButton(onClick = { next?.invoke() }, enabled = next != null) {
                     Icon(Icons.Default.SkipNext, "Komik berikutnya", tint = Color.White.copy(alpha = if (next == null) .32f else 1f))
                 }
             }
@@ -893,7 +996,7 @@ private fun CbzReaderContent(
     coverCandidate?.let { entry ->
         CbzCoverPicker(file, names, entry, onPick = { chosen ->
             coverCandidate = null
-            onSetCover(chosen)
+            onSetCover?.invoke(chosen)
         }, onDismiss = { coverCandidate = null })
     }
 }

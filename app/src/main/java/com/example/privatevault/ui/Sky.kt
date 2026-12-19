@@ -1,5 +1,9 @@
 package com.example.privatevault.ui
 
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -92,26 +96,26 @@ internal fun PeekingSanta() {
     // The mittens extend below the measured edge and sit above the PIN card.
     androidx.compose.foundation.Canvas(Modifier.width(174.dp).height(108.dp).zIndex(1f)) {
         if (art == null) return@Canvas
-        val k = size.width / 736f
-        withTransform({ translate(0f, size.height - 565f * k); scale(k, k, Offset.Zero) }) {
+        val k = size.width / 1086f
+        withTransform({ translate(0f, size.height - 847f * k); scale(k, k, Offset.Zero) }) {
             val outline = Path().apply {
-                moveTo(55f,565f)
-                cubicTo(74f,525f,115f,499f,161f,505f)
-                cubicTo(126f,456f,130f,388f,184f,345f)
-                cubicTo(155f,325f,141f,309f,142f,284f)
-                cubicTo(143f,266f,155f,251f,171f,249f)
-                cubicTo(173f,219f,192f,220f,209f,239f)
-                cubicTo(229f,236f,243f,250f,259f,257f)
-                cubicTo(305f,222f,332f,157f,399f,169f)
-                cubicTo(515f,184f,587f,316f,607f,403f)
-                cubicTo(690f,395f,722f,506f,631f,526f)
-                lineTo(673f,565f); lineTo(653f,565f)
-                cubicTo(651f,636f,534f,641f,528f,565f)
-                lineTo(198f,565f)
-                cubicTo(191f,639f,85f,635f,81f,565f)
+                moveTo(69f,847f)
+                cubicTo(87f,785f,147f,744f,197f,751f)
+                cubicTo(172f,703f,191f,616f,232f,551f)
+                lineTo(264f,507f)
+                cubicTo(160f,461f,217f,390f,303f,414f)
+                cubicTo(250f,325f,309f,332f,369f,373f)
+                cubicTo(419f,269f,483f,220f,579f,240f)
+                cubicTo(722f,267f,838f,436f,894f,600f)
+                cubicTo(1011f,550f,1058f,723f,923f,764f)
+                cubicTo(966f,779f,986f,813f,1004f,847f)
+                lineTo(941f,847f)
+                cubicTo(929f,937f,797f,957f,785f,847f)
+                lineTo(301f,847f)
+                cubicTo(282f,948f,142f,941f,118f,847f)
                 close()
             }
-            clipPath(outline) { drawImage(art, dstOffset = IntOffset.Zero, dstSize = IntSize(736,981)) }
+            clipPath(outline) { drawImage(art, dstOffset = IntOffset.Zero, dstSize = IntSize(1086,1448)) }
         }
     }
 }
@@ -119,10 +123,72 @@ internal fun PeekingSanta() {
 @Composable
 internal fun HolidayShelf(close: () -> Unit) {
     val art = holidayArt(true)
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    val labels = listOf(tr("Gambar"), tr("Video"), tr("Komik")).map { it.uppercase(java.util.Locale.ROOT) }
+    val title = tr("Selamat datang di Dhika App")
+    val wish = tr("Rayakan liburan dengan lebih seru dan menyenangkan!")
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (art == null) CircularProgressIndicator()
-        else Image(art, "Selamat datang di Dhika App. Rak gambar, video, dan komik. Rayakan liburan dengan lebih seru dan menyenangkan!",
-            Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
-        FilledTonalButton(close, Modifier.align(Alignment.TopEnd).padding(12.dp)) { Text("Tutup") }
+        else {
+            val ratio = art.width.toFloat() / art.height
+            val width = minOf(maxWidth, maxOf(320.dp, maxHeight * ratio))
+            Box(Modifier.width(width).verticalScroll(rememberScrollState())) {
+                Image(art, (labels + title + wish).joinToString(". "),
+                    Modifier.fillMaxWidth().aspectRatio(ratio).drawWithContent {
+                        drawContent()
+                        val canvas = drawContext.canvas.nativeCanvas
+                        val saved = canvas.save()
+                        // The shelf artwork is 863 × 1823. Scale overlays with the image, including on tablets.
+                        canvas.scale(size.width / 863f, size.height / 1823f)
+                        try {
+                            drawShelfCopy(canvas, labels, title, wish)
+                        } finally {
+                            canvas.restoreToCount(saved)
+                        }
+                    })
+            }
+        }
+        FilledTonalButton(close, Modifier.align(Alignment.TopEnd).padding(12.dp)) { Text(tr("Tutup")) }
+    }
+}
+
+private fun drawShelfCopy(canvas: android.graphics.Canvas, labels: List<String>, title: String, wish: String) {
+    val center = 431.5f
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = android.graphics.Paint.Align.CENTER
+    }
+    fun centered(text: String, y: Float, maxWidth: Float, fontSize: Float, face: android.graphics.Typeface) {
+        paint.typeface = face
+        paint.textSize = fontSize
+        val measured = paint.measureText(text)
+        if (measured > maxWidth) paint.textSize = fontSize * maxWidth / measured
+        paint.color = 0xff492611.toInt()
+        canvas.drawText(text, center, y - (paint.ascent() + paint.descent()) / 2, paint)
+    }
+    val bold = android.graphics.Typeface.DEFAULT_BOLD
+    listOf(402f, 780f, 1183f).forEachIndexed { index, y ->
+        paint.color = 0xff734221.toInt()
+        canvas.drawRoundRect(center - 84, y - 17, center + 84, y + 18, 8f, 8f, paint)
+        paint.shader = android.graphics.LinearGradient(0f, y - 16, 0f, y + 16,
+            0xffffe6b8.toInt(), 0xffeabd84.toInt(), android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(center - 82, y - 16, center + 82, y + 15, 7f, 7f, paint)
+        paint.shader = null
+        centered(labels[index], y - 1, 147f, 23f, bold)
+    }
+    // Two parchment panels preserve the divider and surrounding holiday ornaments.
+    fun panel(left: Float, top: Float, bottom: Float) {
+        paint.color = 0xffdfb888.toInt()
+        canvas.drawRoundRect(left, top, 863f - left, bottom, 26f, 26f, paint)
+        paint.color = 0xffffe9cb.toInt()
+        canvas.drawRoundRect(left + 2, top + 2, 861f - left, bottom - 2, 24f, 24f, paint)
+    }
+    panel(92f, 1331f, 1417f)
+    centered(title, 1374f, 632f, 52f, android.graphics.Typeface.create("serif", android.graphics.Typeface.BOLD))
+    panel(171f, 1474f, 1573f)
+    val split = wish.indices.filter { wish[it] == ' ' }.minByOrNull { kotlin.math.abs(it - wish.length / 2) }
+    if (split == null || wish.length < 25) {
+        centered(wish, 1523f, 485f, 31f, android.graphics.Typeface.DEFAULT)
+    } else {
+        centered(wish.take(split), 1503f, 486f, 31f, android.graphics.Typeface.DEFAULT)
+        centered(wish.drop(split + 1), 1542f, 486f, 31f, android.graphics.Typeface.DEFAULT)
     }
 }

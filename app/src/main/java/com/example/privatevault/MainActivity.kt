@@ -1,6 +1,9 @@
 package com.example.privatevault
 
 import android.os.Bundle
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Alignment
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -40,21 +43,36 @@ sealed interface Screen {
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Android 8/9 memerlukan izin tulis untuk folder publik Downloads.
-        // Android 10+ memakai MediaStore sehingga tidak meminta izin storage luas.
-        if (Build.VERSION.SDK_INT <= 28 &&
-            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 1001)
-        }
+        loadLanguage(this)
         // Blokir screenshot & thumbnail di recent apps
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-        val repo = VaultRepository(this); val pm = PinManager(this)
-        repo.clearCache() // bersihkan sisa file sementara
+        allowCapture = getSharedPreferences("appearance", 0).getBoolean("allowCapture", false)
+        val repo = VaultRepository(applicationContext); val pm = PinManager(this)
+        repo.clearCache(keepTransfers = Ops.running) // bersihkan sisa file sementara
         nightMode = getSharedPreferences("appearance", 0).getBoolean("dark", false)
         setContent {
             VaultTheme {
+                var chooseLanguage by remember {
+                    mutableStateOf(!pm.hasPin && !getSharedPreferences("appearance", 0).contains("language"))
+                }
+                if (chooseLanguage) {
+                    LanguagePicker { chooseLanguage = false }
+                    return@VaultTheme
+                }
+                LaunchedEffect(Unit) {
+                    if (Build.VERSION.SDK_INT <= 28 &&
+                        checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 1001)
+                    }
+                }
                 var locked by remember { mutableStateOf(true) }
+                val canCapture = !locked && allowCapture
+                SideEffect {
+                    if (canCapture) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    else window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
                 var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
+                var checkFailed by remember { mutableStateOf(false) }
                 var checkingUpdates by remember { mutableStateOf(false) }
                 val updateScope = rememberCoroutineScope()
                 val playInstall = remember { installedByPlay(this@MainActivity) }
@@ -69,7 +87,7 @@ class MainActivity : FragmentActivity() {
                                 if (update != null) availableUpdate = update
                                 else Toast.makeText(this@MainActivity, "Aplikasi sudah menggunakan versi terbaru.", Toast.LENGTH_LONG).show()
                             }.onFailure {
-                                Toast.makeText(this@MainActivity, "Tidak dapat memeriksa pembaruan. Periksa koneksi internet.", Toast.LENGTH_LONG).show()
+                                checkFailed = true
                             }
                         }
                     }
@@ -78,14 +96,15 @@ class MainActivity : FragmentActivity() {
                     if (!playInstall) availableUpdate = runCatching { AppUpdater.check(this@MainActivity) }.getOrNull()
                 }
                 var screen by remember { mutableStateOf<Screen>(Screen.Home) }
-                var version by remember { mutableIntStateOf(0) }
+                var revision by remember { mutableIntStateOf(0) }
+                val version = revision + Ops.completed
                 var folderScrollIndex by remember { mutableIntStateOf(0) }
                 var folderScrollOffset by remember { mutableIntStateOf(0) }
                 var rootScrollIndex by remember { mutableIntStateOf(0) }
                 var rootScrollOffset by remember { mutableIntStateOf(0) }
                 var favScrollIndex by remember { mutableIntStateOf(0) }
                 var favScrollOffset by remember { mutableIntStateOf(0) }
-                val changed: () -> Unit = { version++; Unit }
+                val changed: () -> Unit = { revision++; Unit }
                 val searchState = remember { SearchState() }
                 LaunchedEffect(Unit) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { repo.migrateThumbnails() } }
@@ -101,7 +120,7 @@ class MainActivity : FragmentActivity() {
                             // Kembali dari pemilih file bukan alasan untuk mengunci (jika tidak, impor ikut batal).
                             val external = ExternalFlow.active; ExternalFlow.active = false
                             if (!external && stopAt > 0 && System.currentTimeMillis() - stopAt >= pm.autoLockMs) {
-                                locked = true; screen = Screen.Home; searchState.reset(); repo.clearCache(); CbzCache.clear()
+                                locked = true; screen = Screen.Home; searchState.reset(); repo.clearCache(keepTransfers = Ops.running); CbzCache.clear()
                             }
                             stopAt = 0L
                         }
@@ -123,7 +142,9 @@ class MainActivity : FragmentActivity() {
                     var requestImport by remember { mutableStateOf(false) }
                     val rootTab = screen == Screen.Home || screen == Screen.RootFiles || screen == Screen.Fav || screen == Screen.Settings
                     val frost = if (rootTab) rememberDockFrost() else null
+                    val progressGlass = rememberDockFrost()
                     Scaffold(
+                        modifier = progressGlass.source,
                         containerColor = Bg,
                         bottomBar = {
                             if (frost != null) VaultNavigation(frost, screen, { requestImport = false; screen = it }) {
@@ -174,7 +195,7 @@ class MainActivity : FragmentActivity() {
                                         screen = Screen.View(files, files.indexOfFirst { it.file == file.file }.coerceAtLeast(0), s)
                                     }, changed, folderScrollIndex, folderScrollOffset,
                                     catalog = catalog, clipboard = clipboard, onClipboardChange = { clipboard = it }, showBottomNav = false)
-                                Screen.Search -> SearchScreen(searchState, repo, version, { searchState.reset(); screen = Screen.Home }, changed) { file, files ->
+                                Screen.Search -> SearchScreen(searchState, repo, version, { searchState.reset(); screen = Screen.Home }, changed, { screen = Screen.Folder(it) }) { file, files ->
                                     screen = Screen.View(files, files.indexOfFirst { it.file == file.file }.coerceAtLeast(0), Screen.Search)
                                 }
                                 is Screen.View -> ViewerScreen(repo, s.files, s.index, { screen = s.back }, changed,
@@ -183,32 +204,121 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                     if (playInstall) PlayUpdates(this@MainActivity, playRequest)
-                    if (availableUpdate == null && screen == Screen.Home) FeatureNotes()
-                    OpsHost() // dialog progres/hasil backup & pemulihan
-                    availableUpdate?.let { update ->
-                        VaultDialog(
-                            onDismissRequest = { availableUpdate = null },
-                            title = { Text("Pembaruan tersedia") },
-                            text = { Text("Dhika App versi ${update.versionName} tersedia. Unduh APK resmi, lalu buka unduhan untuk memasangnya.") },
-                            confirmButton = {
-                                TextButton(onClick = {
-                                    try {
-                                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadPage))
-                                            .addCategory(Intent.CATEGORY_BROWSABLE))
-                                        availableUpdate = null
-                                    } catch (_: ActivityNotFoundException) {
-                                        Toast.makeText(this@MainActivity, "Tidak ada browser untuk membuka GitHub Releases.", Toast.LENGTH_LONG).show()
-                                    }
-                                }) { Text("Unduh pembaruan") }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { availableUpdate = null }) { Text("Nanti") }
-                            }
-                        )
+                    if (!Ops.running && availableUpdate == null && screen == Screen.Home) FeatureNotes()
+                    CompositionLocalProvider(LocalProgressGlass provides progressGlass) { OpsHost() } // dialog progres/hasil backup & pemulihan
+                    if (!Ops.running && (availableUpdate != null || checkFailed)) UpdatePrompt(this@MainActivity, availableUpdate) {
+                        availableUpdate = null
+                        checkFailed = false
                     }
                 }
-
             }
+        }
+    }
+}
+
+// No repository, PIN manager, navigation into the vault or persistent URI grant.
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+class ExternalViewerActivity : androidx.activity.ComponentActivity() {
+    @Suppress("DEPRECATION")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        loadLanguage(this)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        // Only external documents may be captured. The vault window stays secure.
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
+        val sources = runCatching {
+            when (intent.action) {
+                Intent.ACTION_VIEW -> listOfNotNull(intent.data)
+                Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+                Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+                else -> emptyList()
+            }.take(100).filter {
+                it.scheme == "content" && !it.authority.isNullOrBlank() &&
+                    it.authority!!.substringAfterLast('@') != "$packageName.updates"
+            }
+        }.getOrDefault(emptyList())
+        if (sources.isEmpty()) { finish(); return }
+        setContent {
+            VaultTheme {
+                val insets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+                val pager = androidx.compose.foundation.pager.rememberPagerState { sources.size }
+                Box(Modifier.fillMaxSize()) {
+                    androidx.compose.foundation.pager.HorizontalPager(pager,
+                        Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(insets)) { index ->
+                        var controls by remember { mutableStateOf(true) }
+                        Box(Modifier.fillMaxSize(), Alignment.Center) {
+                            Preview(sources[index], controls) { controls = it }
+                        }
+                    }
+                    OpsHost(PreviewOps)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Preview(uri: Uri, controls: Boolean, showControls: (Boolean) -> Unit) {
+        var ready by remember { mutableStateOf<File?>(null) }
+        var failed by remember { mutableStateOf(false) }
+        val prefs = remember { getSharedPreferences("appearance", 0) }
+        var vertical by remember { mutableStateOf(prefs.getBoolean("externalVertical", true)) }
+        LaunchedEffect(uri) {
+            var temp: File? = null
+            try {
+                ready = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val dir = File(cacheDir, "preview").apply { mkdirs() }
+                    dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86400000L }?.forEach { it.delete() }
+                    val input = requireNotNull(contentResolver.openInputStream(uri)).buffered()
+                    input.use {
+                        input.mark(4)
+                        val comic = input.read() == 80 && input.read() == 75
+                        input.reset()
+                        val file = File.createTempFile("preview", if (comic) ".cbz" else ".img", dir)
+                        temp = file
+                        file.outputStream().use { out ->
+                            val buffer = ByteArray(65536)
+                            var bytes = 0L
+                            while (true) {
+                                kotlinx.coroutines.yield()
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                bytes += n
+                                require(bytes <= if (comic) 536870912L else 67108864L)
+                                out.write(buffer, 0, n)
+                            }
+                        }
+                        if (comic) java.util.zip.ZipFile(file).use { zip ->
+                            require(zip.size() in 1..4000)
+                            var total = 0L
+                            for (entry in zip.entries()) {
+                                require(entry.size in 0..67108864L)
+                                total += entry.size
+                                require(total <= 1073741824L)
+                            }
+                            require(ComicPages.pages(zip).isNotEmpty())
+                        } else {
+                            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+                            require(bounds.outMimeType in listOf("image/jpeg", "image/png", "image/gif", "image/webp"))
+                            require(bounds.outWidth.toLong() * bounds.outHeight in 1..100000000L)
+                        }
+                        file
+                    }
+                }
+                kotlinx.coroutines.awaitCancellation()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { failed = true }
+            finally { temp?.delete() }
+        }
+        val file = ready
+        when {
+            failed -> Text("File tidak didukung, terlalu besar, atau tidak dapat dibaca.", color = Color.White)
+            file == null -> CircularProgressIndicator()
+            file.extension == "cbz" -> CbzReader(file, null, null, vertical, {
+                vertical = it
+                prefs.edit().putBoolean("externalVertical", it).apply()
+            }, fullscreen = true, onInteraction = { showControls(false) }, controlsVisible = controls, onToggleControls = { showControls(!controls) })
+            else -> ZoomImage(file)
         }
     }
 }

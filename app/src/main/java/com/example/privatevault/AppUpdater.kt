@@ -1,107 +1,158 @@
 package com.example.privatevault
 
 import android.content.Context
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import com.example.privatevault.ui.VaultDialog
+import kotlinx.coroutines.*
 import org.json.JSONObject
-import java.io.IOException
+import java.io.File
 import java.net.URL
+import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 
-data class AppUpdate(
-    val versionName: String,
-    val code: Long
-) {
-    val downloadPage: String get() =
-        "https://github.com/ardhikarijal-source/Private-vault/releases/download/v$versionName/PrivateVault-v$versionName-code$code.apk"
+data class AppUpdate(val versionName: String, val code: Long, val notes: String, val size: Long) {
+    val url get() = "https://github.com/ardhikarijal-source/Private-vault/releases/download/v$versionName/PrivateVault-v$versionName-code$code.apk"
 }
 
 object AppUpdater {
-    const val RELEASE_PAGE = "https://github.com/ardhikarijal-source/Private-vault/releases/latest"
-    private const val RELEASE_API =
-        "https://api.github.com/repos/ardhikarijal-source/Private-vault/releases/latest"
+    private const val REPO = "ardhikarijal-source/Private-vault"
+    private const val CERT = "17a80e2b72166b634069c48e7938cd72040c6a0f964eb803695e864d52eaf745"
+    private fun <T> request(url: String, read: (HttpsURLConnection) -> T): T {
+        val http = URL(url).openConnection() as HttpsURLConnection
+        try {
+            http.connectTimeout = 15000
+            http.readTimeout = 30000
+            http.setRequestProperty("User-Agent", "DhikaApp-Android")
+            http.useCaches = false
+            require(http.responseCode == 200 && http.url.protocol == "https")
+            return read(http)
+        } finally { http.disconnect() }
+    }
+
+    private fun text(url: String) = request(url) { it.inputStream.bufferedReader().use { input -> input.readText() } }
 
     suspend fun check(context: Context): AppUpdate? = withContext(Dispatchers.IO) {
-        val (versionName, versionCode) = try {
-            readReleaseFromApi()
-        } catch (apiError: Exception) {
-            try {
-                readReleaseFromPage()
-            } catch (pageError: Exception) {
-                throw IOException(
-                    "Tidak dapat mengambil informasi rilis dari GitHub. Periksa koneksi internet lalu coba lagi.",
-                    pageError
-                )
+        val release = try {
+            val json = JSONObject(text("https://api.github.com/repos/$REPO/releases/latest"))
+            val version = json.getString("tag_name").removePrefix("v")
+            require(Regex("""\d+\.\d+\.\d+""").matches(version))
+            val assets = json.getJSONArray("assets")
+            val apk = (0 until assets.length()).map { assets.getJSONObject(it) }.first {
+                it.getString("name").matches(Regex("""PrivateVault-v${Regex.escape(version)}-code(\d+)\.apk"""))
             }
+            val code = apk.getString("name").substringAfterLast("-code").substringBefore(".").toLong()
+            AppUpdate(version, code, json.optString("body").take(3500), apk.getLong("size"))
+        } catch (e: Exception) {
+            val page = "https://github.com/$REPO/releases"
+            val tag = request("$page/latest") { it.url.path.substringAfterLast('/') }
+            require(tag.matches(Regex("""v\d+\.\d+\.\d+""")))
+            val assets = text("$page/expanded_assets/$tag")
+            val code = Regex("""PrivateVault-${Regex.escape(tag)}-code(\d+)\.apk""" ).find(assets)!!.groupValues[1].toLong()
+            AppUpdate(tag.drop(1), code, "", 0L)
         }
-
-        val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-        val installedCode = if (android.os.Build.VERSION.SDK_INT >= 28) {
-            packageInfo.longVersionCode
-        } else {
-            @Suppress("DEPRECATION")
-            packageInfo.versionCode.toLong()
-        }
-        if (versionCode > installedCode) AppUpdate(versionName, versionCode) else null
+        release.takeIf { it.code > androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0)) }
     }
 
-    private fun readReleaseFromApi(): Pair<String, Long> {
-        val json = JSONObject(fetchText(RELEASE_API, "application/vnd.github+json"))
-        val tag = json.optString("tag_name")
-        val versionName = tag.removePrefix("v")
-        if (!Regex("""v?\d+\.\d+\.\d+""").matches(tag)) {
-            throw IOException("Format tag rilis GitHub tidak valid.")
-        }
+    private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
 
-        val body = json.optString("body")
-        var versionCode = Regex("""(?im)^\s*version\s*code\s*:\s*(\d+)\s*$""")
-            .find(body)?.groupValues?.get(1)?.toLongOrNull()
-
-        // Release lama mungkin tidak memiliki deskripsi Version Code.
-        if (versionCode == null) {
-            val assets = json.optJSONArray("assets")
-            if (assets != null) {
-                for (index in 0 until assets.length()) {
-                    val name = assets.optJSONObject(index)?.optString("name").orEmpty()
-                    val match = Regex("""(?i)-code(\d+)\.apk$""").find(name)
-                    if (match != null) {
-                        versionCode = match.groupValues[1].toLongOrNull()
-                        break
+    @Suppress("DEPRECATION")
+    suspend fun download(ctx: Context, update: AppUpdate, report: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
+        val expected = text(update.url + ".sha256").trim().takeWhile { !it.isWhitespace() }
+        require(expected.matches(Regex("[a-fA-F0-9]{64}")))
+        val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
+        val file = File.createTempFile("release", ".apk", dir)
+        try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            request(update.url) { http ->
+                val total = update.size.takeIf { it > 0 } ?: http.contentLengthLong
+                require(total in 1..536870912L)
+                var count = 0L
+                http.inputStream.use { input ->
+                    file.outputStream().use { out ->
+                        val buffer = ByteArray(65536)
+                        while (true) {
+                            ensureActive()
+                            val n = input.read(buffer)
+                            if (n == -1) break
+                            count += n
+                            require(count <= total)
+                            out.write(buffer, 0, n)
+                            digest.update(buffer, 0, n)
+                            report(count, total)
+                        }
                     }
                 }
+                require(count == total && digest.digest().hex().equals(expected, true))
             }
+            val info = requireNotNull(ctx.packageManager.getPackageArchiveInfo(file.path, PackageManager.GET_SIGNATURES))
+            require(info.packageName == ctx.packageName && androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info) == update.code)
+            val signer = requireNotNull(info.signatures).single()
+            require(digest.digest(signer.toByteArray()).hex() == CERT)
+            file
+        } catch (e: Exception) {
+            file.delete()
+            throw e
         }
-        return versionName to (versionCode ?: throw IOException("Version Code tidak ditemukan pada rilis."))
     }
+}
 
-    private fun readReleaseFromPage(): Pair<String, Long> {
-        val html = fetchText(RELEASE_PAGE, "text/html")
-        val match = Regex(
-            """releases/download/v(\d+\.\d+\.\d+)/[^"\s<>]*-code(\d+)\.apk""",
-            RegexOption.IGNORE_CASE
-        ).find(html) ?: throw IOException("Informasi versi tidak ditemukan pada halaman rilis.")
-        return match.groupValues[1] to match.groupValues[2].toLong()
+@Composable
+fun UpdatePrompt(ctx: Context, release: AppUpdate?, close: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf(0L to 0L) }
+    var verified by remember { mutableStateOf<File?>(null) }
+    var error by remember { mutableStateOf("") }
+    fun open(intent: Intent) {
+        try { ctx.startActivity(intent) } catch (_: Exception) { error = "Tidak dapat membuka tindakan ini." }
     }
-
-    private fun fetchText(address: String, accept: String): String {
-        val connection = (URL(address).openConnection() as HttpsURLConnection).apply {
-            instanceFollowRedirects = true
-            requestMethod = "GET"
-            connectTimeout = 20000
-            readTimeout = 20000
-            setRequestProperty("Accept", accept)
-            setRequestProperty("User-Agent", "DhikaApp-Android")
-            setRequestProperty("Cache-Control", "no-cache")
-            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-        }
-        try {
-            val status = connection.responseCode
-            if (status !in 200..299) {
-                throw IOException("GitHub mengembalikan HTTP $status.")
+    VaultDialog(onDismissRequest = close, title = { Text(release?.let { "Dhika App v${it.versionName}" } ?: "Gagal memeriksa versi") },
+        text = {
+            Column(Modifier.heightIn(max = 290.dp).verticalScroll(rememberScrollState())) {
+                Text(release?.notes?.ifBlank { "Catatan rilis tersedia di situs Dhika App." } ?: "Periksa koneksi atau buka situs resmi.")
+                val (done, total) = progress
+                if (total > 0) {
+                    LinearProgressIndicator(progress = { done.toFloat() / total }, modifier = Modifier.fillMaxWidth())
+                    Text("%d%% · %.1f / %.1f MB".format(done * 100 / total, done / 1e6, total / 1e6))
+                } else if (busy) CircularProgressIndicator()
+                if (verified != null) Text("SHA-256 dan tanda tangan terverifikasi.")
+                if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://dhikaapp.spiffychili128.chatgpt.site/#instalasi"))) }) { Text("Situs Dhika App") }
             }
-            return connection.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            connection.disconnect()
-        }
-    }
+        }, dismissButton = { TextButton(onClick = close) { Text(if (busy) "Batalkan" else "Tutup") } },
+        confirmButton = {
+            if (release != null) Button(enabled = !busy, onClick = {
+                val file = verified
+                error = ""
+                if (file == null || !file.exists()) {
+                    busy = true
+                    progress = 0L to 0L
+                    scope.launch {
+                        try {
+                            verified = AppUpdater.download(ctx, release) { done, total -> progress = done to total }
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { error = "Unduhan atau verifikasi gagal. Coba lagi." }
+                        finally { busy = false }
+                    }
+                } else if (!ctx.packageManager.canRequestPackageInstalls()) {
+                    error = "Izinkan instalasi, lalu ketuk Instal sekarang lagi."
+                    open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")))
+                } else {
+                    val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".updates", file)
+                    open(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                }
+            }) { Text(if (verified != null) "Instal sekarang" else "Unduh APK") }
+        })
 }

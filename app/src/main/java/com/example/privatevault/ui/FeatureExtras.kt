@@ -23,7 +23,7 @@ internal fun FeatureNotes() {
     var show by remember { mutableStateOf(!prefs.getBoolean(key, false)) }
     val close = { prefs.edit().putBoolean(key, true).apply(); show = false }
     if (show) VaultDialog(close, title = { Text("Yang baru di Dhika Vault") },
-        text = { Text("• Tampilan beranda kini dapat memakai foto pilihan dari galeri.\n• Tarik beranda ke bawah untuk menyegarkan koleksi dengan animasi baru.\n• Tab Gambar diperbarui namanya menjadi Utama.\n• Tampilan awan menyesuaikan matahari saat tema terang dan bulan berbintang saat tema gelap.\n• Sentuhan dekorasi Natal hadir di beberapa bagian aplikasi.") },
+        text = { Text("• Cari file dengan tag yang bisa ditambahkan sekaligus.\n• Geser folder ke kiri di Lihat semua untuk mengedit atau menghapus.\n• Buka gambar dan CBZ dari galeri tanpa membuka brankas.\n• Pantau progres impor, ekspor, dan pemulihan.\n• Unduh dan verifikasi pembaruan langsung di aplikasi.") },
         confirmButton = { ConfirmButton("Mengerti", onClick = close) })
 }
 
