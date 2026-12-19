@@ -58,7 +58,8 @@ fun sortFiles(list: List<VaultFile>, spec: SortSpec, typeRank: (VaultFile) -> In
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SortSheet(current: SortSpec, onChange: (SortSpec) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Card, shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Card.copy(.89f), shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)) {
+        FrostWindow()
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Text("Urutkan", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(14.dp))
