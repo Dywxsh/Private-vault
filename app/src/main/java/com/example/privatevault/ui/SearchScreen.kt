@@ -172,19 +172,22 @@ fun SearchScreen(
         topBar = {
             if (sel.isNotEmpty()) {
                 TopAppBar(
-                    title = { Text("${sel.size} dipilih") },
+                    title = { Text("${sel.size} ${tr("dipilih")}") },
                     navigationIcon = { IconButton({ sel.clear() }) { Icon(Icons.Default.Close, "Batal pilih") } },
                     actions = {
-                        IconButton({ sel.clear(); sel.addAll(results) }) { ChecklistIcon() }
-                        IconButton({ sel.forEach { repo.setFav(it, true) }; sel.clear(); onChanged() }) { Icon(Icons.Default.Favorite, "Favorit") }
+                        IconButton({ val allSelected = sel.size == results.size && sel.toSet().containsAll(results)
+                        sel.clear()
+                        if (!allSelected) sel.addAll(results)
+                    }) { ChecklistIcon(sel.size == results.size) }
+                        IconButton({ sel.forEach { repo.setFav(it, true) }; sel.clear(); onChanged() }) { Icon(Icons.Default.Favorite, tr("Favorit")) }
                         Box {
                             FilledTonalIconButton({ selMenu = true }) { Icon(Icons.Default.MoreVert, "Tindakan lain") }
-                            DropdownMenu(selMenu, { selMenu = false }, shape = RoundedCornerShape(22.dp), containerColor = Card.copy(.95f)) {
-                            DropdownMenuItem(text = { Text("Kelola tag") }, leadingIcon = { Icon(Icons.Default.Label, null) },
+                            GlassActions(selMenu, { selMenu = false }) {
+                            DropdownMenuItem(text = { Text(tr("Kelola tag")) }, leadingIcon = { Icon(Icons.Default.Label, null) },
                                 onClick = { selMenu = false; editingTags = true })
-                                DropdownMenuItem(text = { Text("Keluarkan file") }, leadingIcon = { Icon(Icons.Default.FileDownload, null) },
+                                DropdownMenuItem(text = { Text(tr("Keluarkan file")) }, leadingIcon = { Icon(Icons.Default.FileDownload, null) },
                                     onClick = { selMenu = false; val chosen = sel.toList(); sel.clear(); exportFiles(chosen) })
-                                DropdownMenuItem(text = { Text("Pindahkan ke Sampah", color = Color(0xFFFF6B73)) },
+                                DropdownMenuItem(text = { Text(tr("Pindahkan ke Sampah"), color = Color(0xFFFF6B73)) },
                                     leadingIcon = { Icon(Icons.Default.Delete, null, tint = Color(0xFFFF6B73)) },
                                     onClick = { selMenu = false; confirmDelete = true })
                             }
@@ -198,7 +201,7 @@ fun SearchScreen(
                         OutlinedTextField(
                             value = state.query, onValueChange = { state.query = it },
                             modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                            placeholder = { Text("Cari file atau tag") },
+                            placeholder = { Text(tr("Cari file atau tag")) },
                             leadingIcon = { Icon(Icons.Default.Search, null) },
                             trailingIcon = {
                                 if (state.query.isNotEmpty()) IconButton({ state.query = ""; runCatching { focusRequester.requestFocus() } }) {
@@ -211,7 +214,7 @@ fun SearchScreen(
                             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Accent, unfocusedBorderColor = Line, focusedContainerColor = Card, unfocusedContainerColor = Card)
                         )
                     },
-                    navigationIcon = { IconButton(onBack) { Icon(Icons.Default.ArrowBack, "Kembali") } },
+                    navigationIcon = { IconButton(onBack) { Icon(Icons.Default.ArrowBack, tr("Kembali")) } },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
                 )
             }
@@ -219,16 +222,16 @@ fun SearchScreen(
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf<Pair<MediaType?, String>>(null to "Semua", MediaType.PHOTO to "Foto", MediaType.VIDEO to "Video", MediaType.COMIC to "Komik").forEach { (type, label) ->
+                listOf<Pair<MediaType?, String>>(null to tr("Semua"), MediaType.PHOTO to tr("Foto"), MediaType.VIDEO to "Video", MediaType.COMIC to tr("Komik")).forEach { (type, label) ->
                     val n = if (type == null) matchesAll.size else (counts[type] ?: 0)
                     FilterChip(selected = state.filter == type, onClick = { state.filter = type }, label = { Text("$label $n") })
                 }
             }
             when {
-                query.isEmpty() -> SearchHint("Ketik untuk mencari", "Cari nama file, folder, atau tag. Pilih beberapa foto lalu buka Kelola tag untuk menandainya sekaligus.")
-                results.isEmpty() -> SearchHint("Tidak ada hasil", "Tidak ada file yang cocok dengan “$query”. Coba kata lain atau ubah filter jenis.")
+                query.isEmpty() -> SearchHint(tr("Ketik untuk mencari"), tr("Cari nama file, folder, atau tag. Pilih beberapa foto lalu buka Kelola tag untuk menandainya sekaligus."))
+                results.isEmpty() -> SearchHint(tr("Tidak ada hasil"), "Tidak ada file yang cocok dengan “$query”. Coba kata lain atau ubah filter jenis.")
                 else -> {
-                    Text("${results.size} hasil", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+                    Text("${results.size} ${tr("hasil")}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         LazyVerticalGrid(
                             state = gridState, columns = GridCells.Adaptive(minSize = 104.dp), modifier = Modifier.fillMaxSize(),
@@ -267,15 +270,15 @@ fun SearchScreen(
     if (confirmDelete) VaultDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Pindahkan ${sel.size} file ke Sampah?") },
-        text = { Text("File bisa dipulihkan dari menu Sampah.") },
+        text = { Text(tr("File bisa dipulihkan dari menu Sampah.")) },
         confirmButton = {
-            ConfirmButton("Pindahkan", destructive = true) {
+            ConfirmButton(tr("Pindahkan"), destructive = true) {
                 confirmDelete = false
                 val chosen = sel.toList()
                 sel.clear()
                 scope.launch { withContext(Dispatchers.IO) { chosen.forEach { repo.delete(it) } }; onChanged() }
             }
         },
-        dismissButton = { CancelButton("Batal") { confirmDelete = false } }
+        dismissButton = { CancelButton(tr("Batal")) { confirmDelete = false } }
     )
 }
