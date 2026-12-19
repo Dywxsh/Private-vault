@@ -277,6 +277,7 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
                 runCatching { DocumentsContract.deleteDocument(app.contentResolver, uri) }
                 throw e
             }
+            job.ensureActive()
             repo.recordBackup(plan)
             "$count file dicadangkan. Jika memakai Drive, tunggu hingga sinkronisasi selesai."
         }
