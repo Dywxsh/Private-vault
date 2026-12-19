@@ -60,12 +60,12 @@ class SearchState {
 }
 
 /** Beberapa kata dicari bersamaan (AND); cocok dengan nama file ATAU nama folder. */
-private fun searchMatches(all: List<VaultFile>, query: String, filter: MediaType?): List<VaultFile> {
+private fun searchMatches(tags: Map<String, String>, all: List<VaultFile>, query: String, filter: MediaType?): List<VaultFile> {
     val words = query.lowercase().split(' ').filter { it.isNotBlank() }
     if (words.isEmpty()) return emptyList()
     return all.filter { f ->
         (filter == null || f.type == filter) && words.all { w ->
-            f.name.lowercase().contains(w) || (f.file.parentFile?.name?.lowercase()?.contains(w) == true)
+            tags[f.file.absolutePath]?.contains(w) == true || f.name.lowercase().contains(w) || (f.file.parentFile?.name?.lowercase()?.contains(w) == true)
         }
     }
 }
@@ -125,7 +125,10 @@ fun SearchScreen(
         state.cachedAll = value
     }
     val query = state.query.trim()
-    val matchesAll = remember(all, query) { searchMatches(all, query, null) }
+    val tags by produceState<Map<String, String>>(emptyMap(), version) {
+        value = withContext(Dispatchers.IO) { repo.tagIndex() }
+    }
+    val matchesAll = remember(all, query, tags) { searchMatches(tags, all, query, null) }
     val results = remember(matchesAll, state.filter) {
         val f = state.filter
         if (f == null) matchesAll else matchesAll.filter { it.type == f }
@@ -157,6 +160,8 @@ fun SearchScreen(
     }
 
     val sel = remember { mutableStateListOf<VaultFile>() }
+    var editingTags by remember { mutableStateOf(false) }
+    if (editingTags) TagEditor(repo, sel, { editingTags = false }) { editingTags = false; sel.clear(); onChanged() }
     var selMenu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     BackHandler(enabled = sel.isNotEmpty()) { sel.clear() }
@@ -170,11 +175,13 @@ fun SearchScreen(
                     title = { Text("${sel.size} dipilih") },
                     navigationIcon = { IconButton({ sel.clear() }) { Icon(Icons.Default.Close, "Batal pilih") } },
                     actions = {
-                        IconButton({ sel.clear(); sel.addAll(results) }) { Icon(Icons.Default.SelectAll, "Pilih semua") }
+                        IconButton({ sel.clear(); sel.addAll(results) }) { ChecklistIcon() }
                         IconButton({ sel.forEach { repo.setFav(it, true) }; sel.clear(); onChanged() }) { Icon(Icons.Default.Favorite, "Favorit") }
                         Box {
-                            IconButton({ selMenu = true }) { Icon(Icons.Default.MoreVert, "Tindakan lain") }
-                            DropdownMenu(selMenu, { selMenu = false }) {
+                            FilledTonalIconButton({ selMenu = true }) { Icon(Icons.Default.MoreVert, "Tindakan lain") }
+                            DropdownMenu(selMenu, { selMenu = false }, shape = RoundedCornerShape(22.dp), containerColor = Card.copy(.95f)) {
+                            DropdownMenuItem(text = { Text("Kelola tag") }, leadingIcon = { Icon(Icons.Default.Label, null) },
+                                onClick = { selMenu = false; editingTags = true })
                                 DropdownMenuItem(text = { Text("Keluarkan file") }, leadingIcon = { Icon(Icons.Default.FileDownload, null) },
                                     onClick = { selMenu = false; val chosen = sel.toList(); sel.clear(); exportFiles(chosen) })
                                 DropdownMenuItem(text = { Text("Pindahkan ke Sampah", color = Color(0xFFFF6B73)) },
@@ -191,7 +198,7 @@ fun SearchScreen(
                         OutlinedTextField(
                             value = state.query, onValueChange = { state.query = it },
                             modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                            placeholder = { Text("Cari nama file atau folder…") },
+                            placeholder = { Text("Cari file atau tag") },
                             leadingIcon = { Icon(Icons.Default.Search, null) },
                             trailingIcon = {
                                 if (state.query.isNotEmpty()) IconButton({ state.query = ""; runCatching { focusRequester.requestFocus() } }) {
@@ -218,7 +225,7 @@ fun SearchScreen(
                 }
             }
             when {
-                query.isEmpty() -> SearchHint("Ketik untuk mencari", "Hasil muncul langsung saat mengetik. Beberapa kata dicari bersamaan, mis. “liburan 2024”.")
+                query.isEmpty() -> SearchHint("Ketik untuk mencari", "Cari nama file, folder, atau tag. Pilih beberapa foto lalu buka Kelola tag untuk menandainya sekaligus.")
                 results.isEmpty() -> SearchHint("Tidak ada hasil", "Tidak ada file yang cocok dengan “$query”. Coba kata lain atau ubah filter jenis.")
                 else -> {
                     Text("${results.size} hasil", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
