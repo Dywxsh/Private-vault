@@ -95,30 +95,37 @@ fun rememberExportUi(repo: VaultRepository, onChanged: () -> Unit = {}, onStarte
     val started by rememberUpdatedState(onStarted)
     var pending by remember { mutableStateOf<List<VaultFile>?>(null) }
     pending?.let { files ->
+        var move by remember { mutableStateOf(false) }
         VaultDialog(
             onDismissRequest = { pending = null },
-            title = { Text("Pindahkan ke Downloads?") },
-            text = { Text("${files.size} file akan dipindahkan ke Downloads/Dhika App. File yang berhasil dipindahkan akan dihapus dari brankas. Jika gagal, file tetap tersimpan di brankas.") },
+            title = { Text("Ekspor ke Downloads") },
+            text = { Column {
+                Text("${files.size} file akan disalin ke Downloads/Dhika App dan dapat dilihat di luar brankas.")
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(move, { move = it })
+                    Text("Pindahkan dan hapus dari brankas setelah berhasil")
+                }
+            } },
             confirmButton = {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(onClick = {
                         val chosen = pending.orEmpty()
                         pending = null
                         if (chosen.isNotEmpty() && !Ops.running) {
-                            Ops.start("Memindahkan file ke Downloads/Dhika App", onDone = { onChangedNow() }) { report ->
+                            Ops.start(if (move) "Memindahkan file" else "Menyalin file", onDone = { onChangedNow() }) { report ->
                                 val job = currentCoroutineContext()
                                 val result = withContext(Dispatchers.IO) {
-                                    repo.exportToDownloads(chosen, shouldContinue = { job[Job]?.isActive == true }) { done, total, name ->
+                                    repo.exportToDownloads(chosen, move, shouldContinue = { job[Job]?.isActive == true }) { done, total, name ->
                                         report(if (total == 0) 1f else done.toFloat() / total, "$done dari $total · $name")
                                     }
                                 }
-                                "Selesai: ${result.exported} file dipindahkan ke Downloads/Dhika App" +
+                                "Selesai: ${result.exported} file ${if (move) "dipindahkan" else "disalin"} ke Downloads/Dhika App" +
                                     (if (result.failed > 0) ". ${result.failed} gagal dan tetap tersimpan di brankas." else ".") +
                                     (if (result.cancelled) " Proses dibatalkan; file yang belum diproses tetap di brankas." else "")
                             }
                             started()
                         }
-                    }, modifier = Modifier.weight(1f), shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) { Text("Pindahkan") }
+                    }, modifier = Modifier.weight(1f), shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) { Text(if (move) "Pindahkan" else "Salin") }
                 }
             },
             dismissButton = { OutlinedButton(onClick = { pending = null }, shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) { Text("Batal") } }
@@ -142,7 +149,7 @@ fun OpsHost() {
     if (title != null && Ops.progressVisible) {
         VaultDialog(onDismissRequest = {}, title = {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text(tr(title), modifier = Modifier.weight(1f))
+                Text(tr(title), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                 IconButton(onClick = { Ops.hideProgress() }) { Icon(Icons.Default.Close, "Sembunyikan") }
             }
         },
@@ -161,7 +168,7 @@ fun OpsHost() {
     } else if (title != null) {
         ProgressChip("$title · ${Ops.detail}", Ops.progress) { Ops.showProgress() }
     } else if (result != null) {
-        VaultDialog(onDismissRequest = { Ops.result = null }, title = { Text(tr("Selesai")) }, text = { Text(result) },
+        VaultDialog(onDismissRequest = { Ops.result = null }, title = { Text(tr("Selesai")) }, text = { Text(result, color = MaterialTheme.colorScheme.onSurface) },
             confirmButton = {
                 ConfirmButton("OK") { Ops.result = null }
             })
@@ -170,7 +177,7 @@ fun OpsHost() {
 
 /** Dialog password. Untuk membuat backup ([confirm] = true) password harus diketik dua kali. */
 @Composable
-private fun PasswordDialog(title: String, message: String, confirm: Boolean, done: (String?) -> Unit) {
+internal fun PasswordDialog(title: String, message: String, confirm: Boolean, done: (String?) -> Unit) {
     var pw by remember { mutableStateOf("") }
     var pw2 by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -205,7 +212,7 @@ private fun PasswordDialog(title: String, message: String, confirm: Boolean, don
         dismissButton = { CancelButton("Batal") { done(null) } })
 }
 
-class BackupUi(val startBackup: () -> Unit, val startRestore: () -> Unit)
+class BackupUi(val startBackup: () -> Unit, val startRestore: () -> Unit, val startFolders: (Set<java.io.File>) -> Unit)
 
 /** Menyiapkan alur "Buat Backup" dan "Pulihkan Backup" (picker + password + proses). Dipakai di Pengaturan dan Beranda. */
 @Composable
@@ -216,39 +223,24 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
     var pendingPw by remember { mutableStateOf<String?>(null) }
     val onChangedNow by rememberUpdatedState(onChanged)
 
-    fun runBackup(treeUri: Uri, pw: String) {
-        Ops.start("Memperbarui backup") { report ->
+    var folders by remember { mutableStateOf<Set<java.io.File>?>(null) }
+
+    fun runBackup(uri: Uri, pw: String) {
+        val selected = folders
+        Ops.start("Membuat backup") { report ->
             val job = currentCoroutineContext()
-            val folder = DocumentFile.fromTreeUri(app, treeUri) ?: throw IOException("Folder backup tidak dapat diakses")
-            if (!folder.isDirectory || !folder.canWrite()) throw IOException("Folder backup tidak memiliki izin tulis")
-            val finalName = "DhikaApp-backup.dhikabak"
-            val tempName = "DhikaApp-backup-${System.currentTimeMillis()}.tmp"
-            val temp = folder.createFile("application/octet-stream", tempName)
-                ?: throw IOException("Tidak bisa membuat file backup sementara")
-            var oldBackup: DocumentFile? = null
-            try {
-                val out = app.contentResolver.openOutputStream(temp.uri, "w") ?: throw IOException("Tidak bisa menulis backup")
-                val count = out.use { raw -> repo.backupTo(BufferedOutputStream(raw, 64 * 1024), pw.toCharArray(), report) { job.ensureActive() } }
-                // Backup baru harus selesai dahulu sebelum backup lama diganti.
-                oldBackup = folder.findFile(finalName)
-                if (oldBackup != null && !oldBackup!!.renameTo("$finalName.previous")) {
-                    throw IOException("Backup lama tidak dapat diamankan untuk diganti")
+            val plan = repo.planBackup(selected)
+            val count = try {
+                val out = app.contentResolver.openOutputStream(uri, "w") ?: throw IOException("Tidak bisa menulis backup")
+                BufferedOutputStream(out, 65536).use {
+                    repo.backupTo(it, pw.toCharArray(), report, plan) { job.ensureActive() }
                 }
-                if (!temp.renameTo(finalName)) {
-                    oldBackup?.renameTo(finalName)
-                    throw IOException("Tidak dapat menetapkan nama backup baru")
-                }
-                // Bersihkan backup lama dengan pola nama aplikasi, termasuk format bertanggal dari versi sebelumnya.
-                folder.listFiles()
-                    .filter { it.name?.startsWith("DhikaApp-backup") == true &&
-                        (it.name?.endsWith(".dhikabak") == true || it.name == "$finalName.previous") &&
-                        it.name != finalName }
-                    .forEach { it.delete() }
-                "Backup diperbarui: $count file. Backup lama di folder ini digantikan."
             } catch (e: Exception) {
-                if (temp.exists()) temp.delete()
+                runCatching { DocumentsContract.deleteDocument(app.contentResolver, uri) }
                 throw e
             }
+            repo.recordBackup(plan)
+            "$count file dicadangkan. Jika memakai Drive, tunggu hingga sinkronisasi selesai."
         }
     }
 
@@ -263,19 +255,20 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
         }
     }
 
-    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val pw = pendingPw; pendingPw = null
         if (uri != null && pw != null) runBackup(uri, pw)
     }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) restoreUri = uri }
 
-    if (backupDlg) PasswordDialog("Buat / Perbarui Backup",
-        "Pilih folder penyimpanan. File DhikaApp-backup.dhikabak di folder tersebut akan diganti dengan backup terbaru setelah backup baru selesai dibuat. Password dibutuhkan untuk memulihkan data.", true) { pw ->
+    if (backupDlg) PasswordDialog(if (folders == null) "Buat Backup" else "Backup folder terpilih",
+        if (folders == null) "Simpan sebagai file baru di perangkat atau pilih Drive jika tersedia. Simpan password untuk pemulihan."
+        else "Pilih lokasi terpisah dari backup utama agar tidak tertimpa. Password diperlukan saat memulihkan.", true) { pw ->
         backupDlg = false
         if (pw != null) {
             pendingPw = pw
             ExternalFlow.active = true
-            folderPicker.launch(null)
+            folderPicker.launch("DhikaApp-${if (folders == null) "full" else "folders"}-${System.currentTimeMillis()}.dhikabak")
         }
     }
     restoreUri?.let { uri ->
@@ -286,7 +279,8 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
     }
     return remember {
         BackupUi(
-            startBackup = { if (!Ops.running) backupDlg = true },
+            startBackup = { if (!Ops.running) { folders = null; backupDlg = true } },
+            startFolders = { if (!Ops.running && it.isNotEmpty()) { folders = it; backupDlg = true } },
             startRestore = { if (!Ops.running) { ExternalFlow.active = true; open.launch(arrayOf("*/*")) } })
     }
 }
