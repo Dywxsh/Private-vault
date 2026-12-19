@@ -1121,15 +1121,16 @@ internal fun SettingCard(
 }
 
 @Composable
-private fun PendingFiles(repo: VaultRepository) {
+private fun PendingFiles(repo: VaultRepository, revision: Int) {
     var show by remember { mutableStateOf(false) }
-    val status by produceState<VaultRepository.BackupStatus?>(null, repo, Ops.completed, Ops.running) {
+    val status by produceState<VaultRepository.BackupStatus?>(null, repo, revision, Ops.completed, Ops.running) {
+        value = null
         if (!Ops.running) value = withContext(Dispatchers.IO) { repo.backupStatus() }
     }
     val snapshot = status
     val ready = snapshot != null && !Ops.running
     val count = snapshot?.pending?.size
-    val label = tr("Belum dicadangkan")
+    val label = tr("File belum dicadangkan")
     val detail = when {
         snapshot == null -> "Memeriksa daftar file…"
         !snapshot.recorded -> "Belum ada catatan backup penuh di perangkat ini. Semua file aktif dihitung sampai backup penuh pertama berhasil. Backup folder saja tidak mengubah angka ini."
@@ -1144,18 +1145,18 @@ private fun PendingFiles(repo: VaultRepository) {
                 Icon(Icons.Default.ChevronRight, null, tint = Muted)
             }
         })
-    if (show && snapshot != null) VaultDialog(onDismissRequest = { show = false },
+    if (show && snapshot != null && ready) VaultDialog(onDismissRequest = { show = false },
         title = { Text("$label · $count") },
         text = { LazyColumn(Modifier.fillMaxWidth().heightIn(max = 350.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Text(when {
-                    !snapshot.recorded -> "Belum ada catatan backup penuh."
-                    snapshot.completedAt > 0 -> "Backup penuh · " + java.text.DateFormat.getDateTimeInstance(
+                    !snapshot.recorded -> tr("Belum ada catatan backup penuh.")
+                    snapshot.completedAt > 0 -> tr("Backup penuh") + " · " + java.text.DateFormat.getDateTimeInstance(
                         java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(snapshot.completedAt))
                     else -> "Berdasarkan catatan backup sebelumnya."
                 }, color = Muted, fontSize = 12.sp)
             }
-            if (snapshot.pending.isEmpty()) item { Text("Tidak ada file yang perlu dicadangkan.") }
+            if (snapshot.pending.isEmpty()) item { Text(tr("Tidak ada file yang perlu dicadangkan.")) }
             items(snapshot.pending, key = { it.file.absolutePath }) { file ->
                 Column {
                     Text(file.name, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -1225,7 +1226,8 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
                 dismissButton = { CancelButton(tr("Batal")) { confirmThumbs = false } }
             )
             Text(tr("Cadangan"), color = Muted, fontWeight = FontWeight.SemiBold)
-            PendingFiles(repo)
+            var received by remember { mutableIntStateOf(0) }
+            PendingFiles(repo, received)
             SettingCard(tr("Buat Backup"), Icons.Default.Backup,
                 "Cadangan .dhikabak dilindungi password dan tidak menyertakan PIN. Cadangkan sebelum menghapus aplikasi.",
                 action = backup.startBackup)
@@ -1233,12 +1235,12 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
                 "Pilih file .dhikabak dan masukkan password yang digunakan saat membuatnya. File bernama sama dengan isi berbeda akan diberi nomor.",
                 action = backup.startRestore)
             Text(tr("Berbagi file"), color = Muted, fontWeight = FontWeight.SemiBold)
-            NearbySharePanel(repo, onChanged)
+            NearbySharePanel(repo, { received++; onChanged() }, backup.startRestore)
             Text(tr("Tentang"), color = Muted, fontWeight = FontWeight.SemiBold)
             LanguageSetting()
             val versionName = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "-"
             SettingCard(tr("Periksa Pembaruan"), Icons.Default.SystemUpdate,
-                "Periksa versi terbaru dan ikuti petunjuk pemasangan. File dan thumbnail di brankas disimpan terenkripsi di perangkat ini.",
+                "Periksa versi terbaru dan ikuti petunjuk pemasangan.",
                 action = if (checkingUpdates) null else onCheckUpdates, trailing = {
                     if (checkingUpdates) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     else Text("v$versionName", color = Muted, fontSize = 12.sp)
