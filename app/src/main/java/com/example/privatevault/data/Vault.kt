@@ -286,9 +286,10 @@ class VaultRepository(private val ctx: Context) {
         val plain = runCatching { open(item) }.getOrNull() ?: return false
         return try {
             val dest = store(plain, parent, safe, coverOf(item))
-            if (!item.file.delete()) { dest.delete(); thumbFile(dest).delete(); return false }
+            if (!item.file.delete()) { dest.delete(); thumbFile(dest).delete(); setCoverEntry(dest, null); return false }
             thumbFile(item.file).delete()
             noneMarker(item.file).delete()
+            setCoverEntry(item.file, null)
             val favorites = prefs.getStringSet("fav", emptySet())!!.toMutableSet()
             relocateTags(item.file, dest)
             if (favorites.remove(item.file.absolutePath)) {
