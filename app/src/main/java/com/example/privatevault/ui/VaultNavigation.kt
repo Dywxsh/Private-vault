@@ -3,6 +3,8 @@ package com.example.privatevault.ui
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -52,7 +54,13 @@ private val destinations = listOf(
     Triple(Screen.Settings, "Pengaturan", Icons.Default.Settings)
 )
 
-internal class DockFrost(val source: Modifier, val bounds: Modifier, val supported: Boolean)
+internal class DockFrost(val source: Modifier, val bounds: Modifier, val supported: Boolean, val clear: () -> Unit = {})
+internal val LocalProgressGlass = staticCompositionLocalOf<DockFrost?> { null }
+
+internal val glassTint get() = Card.copy(if (android.os.Build.VERSION.SDK_INT < 31) .92f else if (nightMode) .74f else .70f)
+internal val glassBrush get() = Brush.verticalGradient(listOf(
+    glassTint, Card2.copy(if (android.os.Build.VERSION.SDK_INT < 31) .85f else .53f), glassTint
+))
 
 @Composable
 internal fun rememberDockFrost(): DockFrost {
@@ -66,7 +74,7 @@ internal fun rememberDockFrost(): DockFrost {
         dock = Rect(pos.x, pos.y, pos.x + it.size.width, pos.y + it.size.height)
     }
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val radius = with(density) { 7.dp.toPx() }
+    val radius = with(density) { 6.dp.toPx() }
     val effect = remember(radius) { BlurEffect(radius, radius, TileMode.Clamp) }
     val source = Modifier.onGloballyPositioned { origin = it.positionInRoot() }.drawWithContent {
         if (dock.isEmpty || !drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
@@ -87,7 +95,7 @@ internal fun rememberDockFrost(): DockFrost {
         val pill = Path().apply { addRoundRect(RoundRect(box, CornerRadius(box.height / 2))) }
         clipPath(pill) { translate(x, y) { drawLayer(strip) } }
     }
-    return DockFrost(source, bounds, true)
+    return DockFrost(source, bounds, true) { dock = Rect.Zero }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -98,19 +106,13 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
         ModalBottomSheet(
             onDismissRequest = { holiday = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Bg.copy(.89f)
+            containerColor = glassTint
         ) {
             FrostWindow()
             HolidayShelf { holiday = false }
         }
     }
-    val glass = if (!frost.supported) Brush.verticalGradient(listOf(Card.copy(.95f), Card2.copy(.89f), Card.copy(.93f)))
-    else Brush.verticalGradient(
-        0f to Card.copy(alpha = .88f),
-        .18f to Card2.copy(alpha = .64f),
-        .62f to Card.copy(alpha = if (nightMode) .67f else .60f),
-        1f to Card2.copy(alpha = .86f)
-    )
+    val glass = glassBrush
     Surface(modifier = Modifier.navigationBarsPadding().padding(horizontal = 10.dp, vertical = 10.dp)
         .then(frost.bounds)
         .then(if (nightMode) Modifier.shadow(7.dp, CircleShape) else Modifier).background(glass, CircleShape)
@@ -148,7 +150,24 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                     label = "Tab lift"
                 )
                 val ink = if (active) Accent else MaterialTheme.colorScheme.onSurface.copy(alpha = .88f)
-                Column(Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).selectable(active, role = Role.Tab) { select(page) }
+                var pulse by remember { mutableIntStateOf(0) }
+                val spread = remember { Animatable(0f) }
+                LaunchedEffect(pulse) {
+                    if (pulse > 0) {
+                        spread.snapTo(0f)
+                        spread.animateTo(1f, tween(310, easing = LinearOutSlowInEasing))
+                    }
+                }
+                val highlight = Accent
+                Column(Modifier.weight(1f).clip(CircleShape).drawBehind {
+                    val phase = spread.value
+                    val width = (size.width - 4.dp.toPx()).coerceAtLeast(0f) * phase
+                    val height = size.height - 4.dp.toPx()
+                    drawRoundRect(highlight.copy(alpha = .32f * (1f - phase * phase)),
+                        Offset((size.width - width) / 2f, 2.dp.toPx()),
+                        androidx.compose.ui.geometry.Size(width, height), CornerRadius(height / 2))
+                }.selectable(active, interactionSource = remember { MutableInteractionSource() },
+                    indication = null, role = Role.Tab) { pulse++; select(page) }
                     .heightIn(min = 52.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
                     Icon(icon, null, tint = ink, modifier = Modifier.graphicsLayer {
@@ -156,7 +175,7 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                         scaleY = scaleX
                         translationY = -3.dp.toPx() * emphasis
                     })
-                    Text(if (page == Screen.Settings) "Setelan" else label, color = ink, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                    Text(tr(if (page == Screen.Settings) "Setelan" else label), color = ink, style = MaterialTheme.typography.labelSmall, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
