@@ -142,7 +142,7 @@ fun OpsHost() {
     if (title != null && Ops.progressVisible) {
         VaultDialog(onDismissRequest = {}, title = {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text(title, modifier = Modifier.weight(1f))
+                Text(tr(title), modifier = Modifier.weight(1f))
                 IconButton(onClick = { Ops.hideProgress() }) { Icon(Icons.Default.Close, "Sembunyikan") }
             }
         },
@@ -150,18 +150,18 @@ fun OpsHost() {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LinearProgressIndicator(progress = { Ops.progress }, modifier = Modifier.fillMaxWidth(), color = Accent)
                     Text("${(Ops.progress * 100).toInt()}% · ${Ops.detail}", color = Muted, fontSize = 13.sp, maxLines = 2)
-                    Text("Jangan tutup aplikasi sampai selesai.", color = Muted, fontSize = 12.sp)
+                    Text(tr("Jangan tutup aplikasi sampai selesai."), color = Muted, fontSize = 12.sp)
                 }
             },
             confirmButton = {
                 Button(onClick = { Ops.hideProgress() }, modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Sembunyikan", maxLines = 1) }
+                    contentPadding = PaddingValues(horizontal = 8.dp)) { Text(tr("Sembunyikan"), maxLines = 1) }
             },
             dismissButton = { CancelButton("Batalkan") { Ops.cancel() } })
     } else if (title != null) {
         ProgressChip("$title · ${Ops.detail}", Ops.progress) { Ops.showProgress() }
     } else if (result != null) {
-        VaultDialog(onDismissRequest = { Ops.result = null }, title = { Text("Selesai") }, text = { Text(result) },
+        VaultDialog(onDismissRequest = { Ops.result = null }, title = { Text(tr("Selesai")) }, text = { Text(result) },
             confirmButton = {
                 ConfirmButton("OK") { Ops.result = null }
             })
@@ -183,7 +183,7 @@ private fun PasswordDialog(title: String, message: String, confirm: Boolean, don
         }
     }
     val kb = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password)
-    VaultDialog(onDismissRequest = { done(null) }, title = { Text(title) },
+    VaultDialog(onDismissRequest = { done(null) }, title = { Text(tr(title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(message, color = Muted, fontSize = 13.sp)
