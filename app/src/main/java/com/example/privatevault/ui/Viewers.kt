@@ -657,7 +657,17 @@ class CbzBook(val dir: File, val pages: List<CbzPageInfo>, private val source: F
                 ZipFile(source).use { zip ->
                     val entry = zip.getEntry(page.name) ?: return@withLock false
                     zip.getInputStream(entry).use { input ->
-                        temp.outputStream().use { output -> input.copyTo(output, 128 * 1024) }
+                        temp.outputStream().use { output -> 
+                            val buffer = ByteArray(128 * 1024)
+                            var remaining = entry.size
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                remaining -= count
+                                if (remaining < 0) throw IOException("Ukuran halaman tidak sesuai")
+                                output.write(buffer, 0, count)
+                            }
+                        }
                     }
                 }
                 if (!temp.renameTo(page.file)) throw IOException("Tidak dapat menyiapkan halaman komik")
@@ -857,7 +867,7 @@ private fun CbzReaderContent(
                 }
                 FilterChip(selected = !verticalMode, onClick = { setVertical(false) }, colors = contrast, label = { Text("Geser") })
                 FilterChip(selected = verticalMode, onClick = { setVertical(true) }, colors = contrast, label = { Text("Gulir") })
-                IconButton(onClick = { coverCandidate = names[currentIndex.coerceIn(0, names.lastIndex)] }, modifier = Modifier.size(36.dp)) {
+                if (toggleLock != null) IconButton(onClick = { coverCandidate = names[currentIndex.coerceIn(0, names.lastIndex)] }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.AddPhotoAlternate, "Jadikan sampul", tint = Color.White)
                 }
             }
