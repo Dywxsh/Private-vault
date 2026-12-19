@@ -30,7 +30,7 @@
 | **Sampah** | Pulihkan file yang masih diperlukan sebelum membuat cadangan. |
 | **Pengaturan** | Kelola PIN, biometrik, berbagi, cadangan, bahasa, dan pembaruan. Tersedia bahasa Indonesia, Inggris, Spanyol, Jerman, Mandarin, dan Jepang. |
 
-Di **Pengaturan**, ketuk **ⓘ** di sudut kanan atas kartu untuk melihat penjelasan fitur.
+Di **Pengaturan**, tombol **ⓘ** berada di atas sisi kanan kartu **Buat Backup**, **Quick Share**, **Bluetooth**, serta **Izinkan tangkapan dan rekaman layar**.
 
 **Pengaturan → Keamanan** menyediakan sakelar tangkapan dan rekaman layar yang awalnya mati. Jika diaktifkan, isi brankas yang terbuka dapat terekam. Layar kunci tetap dilindungi.
 
@@ -67,7 +67,7 @@ Paket Quick Share menyertakan nama folder asal. Pilih maksimal 50 file dengan to
 
 ## Cadangan dan pemulihan
 
-1. **Backup penuh** — Buka **Pengaturan → Buat Backup**. Buat kata sandi, lalu simpan file `.dhikabak`. Ketuk **File belum dicadangkan** untuk melihat nama file dan folder asal. Sebelum ada catatan backup penuh, semua file aktif dihitung. Setelahnya, daftar ini menampilkan file baru, berpindah, atau berubah, termasuk perubahan favorit dan sampul komik. Aplikasi tidak memeriksa apakah arsip masih ada di lokasi tujuan.
+1. **Backup penuh** — Buka **Pengaturan → Buat Backup**. Buat kata sandi, lalu simpan file `.dhikabak`. Ketuk teks kecil **File belum dicadangkan** di atas **Buat Backup** untuk melihat nama file dan folder asal. Sebelum ada catatan backup penuh, semua file aktif dihitung. Setelahnya, daftar ini menampilkan file baru, berpindah, atau berubah, termasuk perubahan favorit dan sampul komik. Aplikasi tidak memeriksa apakah arsip masih ada di lokasi tujuan.
 2. **Backup folder tertentu** — Tekan lama folder → **Pilih beberapa** → centang folder → **Backup**. Simpan di lokasi terpisah dari backup utama. Backup pilihan tidak mengubah acuan hitungan backup penuh.
 3. **Pemulihan** — Buka **Pengaturan → Pulihkan Backup**, pilih file dan masukkan kata sandi. Periksa jumlah file dan buka beberapa contoh media. PIN dan isi Sampah tidak disertakan.
 
