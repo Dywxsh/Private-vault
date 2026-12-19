@@ -1,5 +1,7 @@
 package com.example.privatevault.ui
 
+import androidx.compose.ui.draw.blur
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -25,6 +27,7 @@ internal fun VaultDashboardHeader(
     background: CardBackground?, onAspect: (Float) -> Unit, onEditBackground: () -> Unit
 ) {
     val ink = if (nightMode) Color(0xFFE4F5FF) else Color(0xFF15374D)
+    val searchGlass = rememberDockFrost()
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(
             Modifier.fillMaxWidth().onSizeChanged {
@@ -33,7 +36,7 @@ internal fun VaultDashboardHeader(
                 .background(Brush.linearGradient(if (nightMode) listOf(Card2, Card, Bg) else listOf(Color(0xFFD3EEFE), Color(0xFFE4F5FF), Color(0xFFF7FCFF))))
         ) {
             if (background != null) {
-                CardPhoto(background, Modifier.matchParentSize())
+                CardPhoto(background, Modifier.matchParentSize().then(searchGlass.source).blur(2.dp))
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x18FFFFFF), Color(0x440A2638)))))
             }
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -46,20 +49,23 @@ internal fun VaultDashboardHeader(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (ready) "$count file  ·  $folders folder" else "Memuat koleksi…", color = ink, modifier = Modifier.weight(1f))
                 }
-                Surface(onClick = search, color = Card, shape = CircleShape) {
+                Surface(onClick = search, modifier = Modifier.then(searchGlass.bounds).border(1.dp, Line.copy(.65f), CircleShape), color = Card.copy(.76f), shape = CircleShape) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Search, null, tint = ink)
                         Spacer(Modifier.width(10.dp))
-                        Text("Cari file atau folder", color = ink)
+                        Text("Cari file atau tag", color = ink)
                     }
                 }
             }
         }
-        Surface(onClick = favorites, shape = RoundedCornerShape(18.dp), color = Card2) {
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).border(1.dp, Line.copy(.7f), RoundedCornerShape(20.dp))) {
+        if (background != null) CardPhoto(background, Modifier.matchParentSize().blur(9.dp))
+        Surface(onClick = favorites, shape = RoundedCornerShape(20.dp), color = Card2.copy(.78f)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Favorite, null, tint = Color(0xFF0075AF))
                 Text("Favorit", Modifier.weight(1f).padding(start = 12.dp), fontWeight = FontWeight.SemiBold)
                 Icon(Icons.Default.ChevronRight, null, tint = Muted)
+            }
             }
         }
     }
