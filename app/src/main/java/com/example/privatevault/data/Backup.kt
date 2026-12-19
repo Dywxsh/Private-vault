@@ -1,5 +1,7 @@
 package com.example.privatevault.data
 
+import com.example.privatevault.BuildConfig
+
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -15,7 +17,7 @@ import javax.crypto.spec.SecretKeySpec
 class WrongBackupPasswordException : IOException("Password salah atau file backup rusak")
 
 /**
- * Format backup Dhika App (.dhikabak).
+ * Format backup aplikasi (.dhikabak).
  *
  * Kunci Android Keystore yang melindungi brankas TIDAK ikut terbawa saat aplikasi dihapus/dipasang ulang,
  * karena itu backup dienkripsi ulang dengan kunci yang diturunkan dari password pengguna:
@@ -109,7 +111,7 @@ object BackupCrypto {
         private var eof = false
 
         init {
-            val magic = readFully(input, MAGIC.size) ?: throw IOException("Bukan file backup Dhika App")
+            val magic = readFully(input, MAGIC.size) ?: throw IOException("Bukan file backup ${BuildConfig.APP_BRAND}")
             if (!magic.contentEquals(MAGIC)) throw IOException("Bukan file backup Dhika App")
             val salt = readFully(input, 16) ?: throw IOException("File backup rusak")
             System.arraycopy(readFully(input, 8) ?: throw IOException("File backup rusak"), 0, prefix, 0, 8)
