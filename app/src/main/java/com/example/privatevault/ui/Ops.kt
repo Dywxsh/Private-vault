@@ -149,21 +149,17 @@ fun OpsHost() {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LinearProgressIndicator(progress = { Ops.progress }, modifier = Modifier.fillMaxWidth(), color = Accent)
-                    Text(Ops.detail, color = Muted, fontSize = 13.sp, maxLines = 2)
+                    Text("${(Ops.progress * 100).toInt()}% · ${Ops.detail}", color = Muted, fontSize = 13.sp, maxLines = 2)
                     Text("Jangan tutup aplikasi sampai selesai.", color = Muted, fontSize = 12.sp)
                 }
             },
             confirmButton = {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = { Ops.cancel() }, modifier = Modifier.weight(1f),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) { Text("Batalkan") }
-                    Button(onClick = { Ops.hideProgress() }, modifier = Modifier.weight(1f),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) { Text("Sembunyikan") }
-                }
+                Button(onClick = { Ops.hideProgress() }, modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Sembunyikan", maxLines = 1) }
             },
-            dismissButton = {})
+            dismissButton = { CancelButton("Batalkan") { Ops.cancel() } })
     } else if (title != null) {
-        ProgressChip("Proses berjalan · Tampilkan progres", Ops.progress) { Ops.showProgress() }
+        ProgressChip("$title · ${Ops.detail}", Ops.progress) { Ops.showProgress() }
     } else if (result != null) {
         VaultDialog(onDismissRequest = { Ops.result = null }, title = { Text("Selesai") }, text = { Text(result) },
             confirmButton = {
