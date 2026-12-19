@@ -537,6 +537,7 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
     val exportFiles = rememberExportUi(repo, onChanged)
     var target by remember { mutableStateOf<File?>(null) }
     val selectedFiles = remember { mutableStateListOf<VaultFile>() }
+    var renameSelected by remember { mutableStateOf(false) }
     var allFolders by remember { mutableStateOf(false) }
     var tagHome by remember { mutableStateOf(false) }
     if (tagHome) TagEditor(repo, selectedFiles, { tagHome = false }) { tagHome = false; selectedFiles.clear(); onChanged() }
@@ -572,6 +573,7 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
             navigationIcon = { IconButton(onClick = { selectedFiles.clear() }) { Icon(Icons.Default.Close, "Batal pilih") } },
             actions = {
                 IconButton(onClick = { tagHome = true }) { Icon(Icons.Default.Label, tr("Kelola tag")) }
+                IconButton(onClick = { renameSelected = true }) { Icon(Icons.Default.DriveFileRenameOutline, "Ubah nama berurutan") }
                 IconButton(onClick = { val chosen = selectedFiles.toList(); selectedFiles.clear(); exportFiles(chosen) }) { Icon(Icons.Default.FileDownload, tr("Keluarkan file")) }
                 IconButton(onClick = { selectedFiles.forEach { repo.setFav(it, true) }; selectedFiles.clear(); onChanged() }) { Icon(Icons.Default.Favorite, tr("Favorit")) }
                 IconButton(onClick = { val chosen = selectedFiles.toList(); selectedFiles.clear(); scope.launch { withContext(Dispatchers.IO) { chosen.forEach(repo::delete) }; onChanged() } }) { Icon(Icons.Default.Delete, tr("Pindahkan ke Sampah")) }
@@ -709,6 +711,24 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
                 }
             }
         })
+    if (renameSelected) NameDialog("Nama dasar file", selectedFiles.firstOrNull()?.file?.nameWithoutExtension.orEmpty()) { base ->
+        renameSelected = false
+        if (base != null && selectedFiles.isNotEmpty()) {
+            val chosen = selectedFiles.toList()
+            selectedFiles.clear()
+            scope.launch {
+                val renamed = withContext(Dispatchers.IO) {
+                    chosen.mapIndexed { index, item ->
+                        val ext = item.file.extension
+                        val nextName = if (ext.isBlank()) "$base(${index + 1})" else "$base(${index + 1}).$ext"
+                        repo.renameFile(item, nextName)
+                    }.count { it }
+                }
+                onChanged()
+                android.widget.Toast.makeText(ctx, "$renamed dari ${chosen.size} file berhasil diubah namanya", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     if (newDialog) NameDialog(tr("Folder Baru"), "") { n -> newDialog = false; if (n != null) { if (repo.createFolder(n)) onChanged() else android.widget.Toast.makeText(ctx, "Nama folder tidak valid atau sudah ada", android.widget.Toast.LENGTH_SHORT).show() } }
     actionFile?.let { file ->
         VaultDialog(
