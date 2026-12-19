@@ -160,10 +160,10 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                 }
                 val highlight = Accent
                 Column(Modifier.weight(1f).clip(CircleShape).drawBehind {
-                    val phase = spread.value
+                    val phase = if (active && pulse == 0) 1f else spread.value
                     val width = (size.width - 4.dp.toPx()).coerceAtLeast(0f) * phase
                     val height = size.height - 4.dp.toPx()
-                    drawRoundRect(highlight.copy(alpha = .32f * (1f - phase * phase)),
+                    drawRoundRect(highlight.copy(alpha = .29f * (1f - phase * phase) + .17f * emphasis.coerceIn(0f, 1f)),
                         Offset((size.width - width) / 2f, 2.dp.toPx()),
                         androidx.compose.ui.geometry.Size(width, height), CornerRadius(height / 2))
                 }.selectable(active, interactionSource = remember { MutableInteractionSource() },
