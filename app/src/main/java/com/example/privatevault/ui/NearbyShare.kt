@@ -291,7 +291,7 @@ private fun Radar(adapter: BluetoothAdapter, select: (Peer) -> Unit) {
 }
 
 @Composable
-private fun Selection(repo: VaultRepository, session: Session) {
+private fun Selection(repo: VaultRepository, session: Session? = null, share: (List<VaultFile>) -> Unit = {}) {
     val files by produceState<List<VaultFile>?>(null, session) {
         value = withContext(Dispatchers.IO) { repo.allFiles() }
     }
@@ -315,7 +315,9 @@ private fun Selection(repo: VaultRepository, session: Session) {
             }
         }
         if (bytes > LIMIT) Text("Ukuran pilihan melebihi 512 MiB.")
-        Button({ session.chosen.complete(chosen.toList()) }, enabled = bytes in 1..LIMIT && !session.chosen.isCompleted) {
+        Button({
+            if (session == null) share(chosen.toList()) else session.chosen.complete(chosen.toList())
+        }, enabled = bytes in 1..LIMIT && session?.chosen?.isCompleted != true) {
             Text("Kirim ${chosen.size} file")
         }
     }
@@ -326,6 +328,8 @@ internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit) {
     var mode by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth().background(Card, MaterialTheme.shapes.medium).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        QuickTransfer(repo)
+        HorizontalDivider()
         Text(when (uiLanguage) { "en" -> "Bluetooth sharing · Beta"; "es" -> "Compartir por Bluetooth · Beta"; "de" -> "Bluetooth-Freigabe · Beta"; else -> "Berbagi Bluetooth · Beta" }, style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button({ mode = "Kirim" }, Modifier.weight(1f)) { Text(tr("Kirim")) }
@@ -453,6 +457,70 @@ internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit) {
                 }
                 TextButton({ mode = null }) {
                     Text(if (active?.ready == true) "Buang salinan sementara" else if (active?.finished == false) "Batalkan" else "Tutup")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickTransfer(repo: VaultRepository) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var choosing by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf<List<VaultFile>?>(null) }
+    var preparing by remember { mutableStateOf(false) }
+    val folder = remember { File(ctx.cacheDir, "sealed-share") }
+    LaunchedEffect(folder) {
+        withContext(Dispatchers.IO) {
+            folder.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86400000L }
+                ?.forEach { it.delete() }
+        }
+    }
+    Text("Quick Share · QR", style = MaterialTheme.typography.titleMedium)
+    Text("Pilih Quick Share di menu berbagi Android, lalu gunakan kode QR jika tersedia.",
+        style = MaterialTheme.typography.bodySmall, color = Muted)
+    FilledTonalButton({ choosing = true }, Modifier.fillMaxWidth(), enabled = !preparing && !Ops.running) {
+        Text(if (preparing) "Menyiapkan paket…" else "Kirim paket terenkripsi")
+    }
+    Text("Untuk menerima, pindai QR pengirim lalu buka Pulihkan Backup dan pilih file .dhikabak.",
+        style = MaterialTheme.typography.bodySmall, color = Muted)
+    if (choosing) VaultDialog(onDismissRequest = { choosing = false },
+        title = { Text("Pilih file") },
+        text = { Column {
+            Selection(repo) { files -> choosing = false; pending = files }
+        } }, confirmButton = { CancelButton(tr("Batal")) { choosing = false } })
+    pending?.let { files ->
+        PasswordDialog("Lindungi paket", "Gunakan password khusus dan beri tahu penerima secara terpisah. Paket menyertakan nama folder asal.", true) { password ->
+            pending = null
+            if (password != null) {
+                preparing = true
+                scope.launch {
+                    val out = File(folder, "Dhika-${UUID.randomUUID()}.dhikabak")
+                    try {
+                        withContext(Dispatchers.IO) {
+                            val job = currentCoroutineContext()
+                            folder.mkdirs()
+                            val plan = repo.planBackup(items = files)
+                            out.outputStream().buffered().use {
+                                repo.backupTo(it, password.toCharArray(), { _, _ -> }, plan) { job.ensureActive() }
+                            }
+                        }
+                        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".updates", out)
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/octet-stream"
+                            clipData = ClipData.newRawUri("Dhika", uri)
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        ctx.startActivity(Intent.createChooser(intent, "Pilih Quick Share"))
+                    } catch (e: CancellationException) {
+                        out.delete()
+                        throw e
+                    } catch (_: Exception) {
+                        out.delete()
+                        android.widget.Toast.makeText(ctx, "Tidak dapat berbagi paket", android.widget.Toast.LENGTH_LONG).show()
+                    } finally { preparing = false }
                 }
             }
         }
