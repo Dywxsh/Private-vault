@@ -400,7 +400,7 @@ class VaultRepository(private val ctx: Context) {
      * Sumber di brankas hanya dihapus setelah salinan tujuan selesai ditulis dan dipublikasikan.
      * Jika ekspor gagal, file terenkripsi di brankas tetap dipertahankan.
      */
-    fun exportToDownloads(files: List<VaultFile>, shouldContinue: () -> Boolean = { true }, onProgress: (Int, Int, String) -> Unit = { _, _, _ -> }): ExportResult {
+    fun exportToDownloads(files: List<VaultFile>, move: Boolean, shouldContinue: () -> Boolean = { true }, onProgress: (Int, Int, String) -> Unit = { _, _, _ -> }): ExportResult {
         var exported = 0
         var failed = 0
         val relativePath = Environment.DIRECTORY_DOWNLOADS + "/Dhika App/"
@@ -432,7 +432,7 @@ class VaultRepository(private val ctx: Context) {
                     val publish = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                     if (ctx.contentResolver.update(mediaUri!!, publish, null, null) <= 0)
                         throw IOException("Tidak dapat menyelesaikan file tujuan")
-                    if (!item.file.delete()) throw IOException("File berhasil diekspor, tetapi sumber belum dapat dihapus")
+
                 } else {
                     if (!legacyDir.exists() && !legacyDir.mkdirs()) throw IOException("Tidak dapat membuat folder Downloads/Dhika App")
                     legacyTarget = unique(legacyDir, item.name)
@@ -442,8 +442,14 @@ class VaultRepository(private val ctx: Context) {
                     }
                     if (copied <= 0L || !legacyTemp!!.renameTo(legacyTarget!!))
                         throw IOException("Gagal menyelesaikan file tujuan")
-                    if (!item.file.delete()) throw IOException("File berhasil diekspor, tetapi sumber belum dapat dihapus")
+
                 }
+                if (!move) {
+                    exported++
+                    onProgress(index + 1, files.size, item.name)
+                    return@forEachIndexed
+                }
+                if (!item.file.delete()) throw IOException("Sumber tidak dapat dihapus")
                 // Hapus juga salinan dekripsi sementara yang mungkin tersisa setelah file pernah dibuka.
                 cache.listFiles()?.filter { it.isFile && it.name.endsWith("_${item.name}") }?.forEach { it.delete() }
                 thumbFile(item.file).delete()
@@ -781,9 +787,42 @@ class VaultRepository(private val ctx: Context) {
      * Tulis seluruh brankas (folder, file, favorit, tanggal) ke satu file backup terenkripsi password.
      * Sampah tidak ikut. [check] dipanggil rutin agar proses bisa dibatalkan.
      */
-    fun backupTo(out: OutputStream, password: CharArray, report: (Float, String) -> Unit, check: () -> Unit): Int {
-        val folderList = folders()
-        val all = rootFiles() + folderList.flatMap { files(it) }
+    data class BackupPlan(val dirs: List<File>, val entries: List<VaultFile>, val stamps: Set<String>, val full: Boolean)
+
+    private fun stamp(item: VaultFile): String {
+        val f = item.file
+        val metadata = "${f.relativeTo(root).path}\u0000${f.length()}\u0000${f.lastModified()}"
+        return Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(metadata.toByteArray()), Base64.NO_WRAP)
+    }
+
+    fun planBackup(selected: Set<File>? = null, items: List<VaultFile>? = null): BackupPlan {
+        val available = folders()
+        val dirs = when {
+            items != null -> available.filter { d -> items.any { it.file.parentFile == d } }
+            selected != null -> available.filter { it in selected }.also {
+                require(it.isNotEmpty() && it.size == selected.size) { "Folder pilihan sudah berubah." }
+            }
+            else -> available
+        }
+        val files = items ?: (if (selected == null) rootFiles() else emptyList()) + dirs.flatMap { files(it) }
+        require(files.all { (it.file.parentFile == root || it.file.parentFile in dirs) && it.file.isFile })
+        val full = selected == null && items == null
+        return BackupPlan(dirs, files, if (full) files.mapTo(mutableSetOf(), ::stamp) else emptySet(), full)
+    }
+
+    fun recordBackup(plan: BackupPlan) {
+        if (plan.full) prefs.edit { putStringSet("full_backup_stamps", plan.stamps) }
+    }
+
+    fun pendingBackupCount(): Pair<Int, Boolean> {
+        val previous = prefs.getStringSet("full_backup_stamps", null)
+        return allFiles().count { previous == null || stamp(it) !in previous } to (previous != null)
+    }
+
+    fun backupTo(out: OutputStream, password: CharArray, report: (Float, String) -> Unit,
+        plan: BackupPlan, check: () -> Unit): Int {
+        val folderList = plan.dirs
+        val all = plan.entries
         val totalBytes = all.sumOf { it.file.length() }.coerceAtLeast(1L)
         val favs = prefs.getStringSet("fav", emptySet())!!
         val writer = BackupCrypto.Writer(out, password)
@@ -795,6 +834,7 @@ class VaultRepository(private val ctx: Context) {
         val buf = ByteArray(BackupCrypto.CHUNK)
         all.forEachIndexed { i, vf ->
             check()
+            if (plan.full && stamp(vf) !in plan.stamps) throw IOException("File berubah saat pencadangan.")
             report(doneBytes.toFloat() / totalBytes, "${i + 1} / ${all.size} • ${vf.name}")
             data.writeUTF(if (vf.file.parentFile == root) "" else vf.file.parentFile?.name.orEmpty())
             data.writeUTF(vf.name)
