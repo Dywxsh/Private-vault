@@ -27,6 +27,10 @@ internal fun VaultDashboardHeader(
     background: CardBackground?, onAspect: (Float) -> Unit, onEditBackground: () -> Unit
 ) {
     val ink = if (nightMode) Color(0xFFE4F5FF) else Color(0xFF15374D)
+    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("appearance", 0)
+    var tone by remember { mutableIntStateOf(prefs.getInt("cardInk", 0)) }
+    val cardInk = when (tone) { 1 -> Color.White; 2 -> Color(0xFF102031); else -> ink }
+    var palette by remember { mutableStateOf(false) }
     val searchGlass = rememberDockFrost()
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(
@@ -41,13 +45,25 @@ internal fun VaultDashboardHeader(
             }
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Brankas saya"), Modifier.weight(1f), color = ink, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)
+                    Text(tr("Brankas saya"), Modifier.weight(1f), color = cardInk, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)
                     FilledTonalIconButton(onClick = onEditBackground, modifier = Modifier.size(42.dp)) {
                         Icon(Icons.Default.Edit, "Ubah foto latar Brankas saya", tint = ink)
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (ready) "$count ${tr("file")}  ·  $folders ${tr("folder")}" else tr("Memuat koleksi…"), color = ink, modifier = Modifier.weight(1f))
+                    Text(if (ready) "$count ${tr("file")}  ·  $folders ${tr("folder")}" else tr("Memuat koleksi…"), color = cardInk, modifier = Modifier.weight(1f))
+                    Box {
+                        FilledTonalIconButton({ palette = true }, Modifier.size(42.dp)) { Icon(Icons.Default.Palette, "Warna teks kartu") }
+                        GlassActions(palette, { palette = false }) {
+                            listOf("Ikuti tema", "Putih", "Biru gelap").forEachIndexed { i, label ->
+                                DropdownMenuItem(text = { Text(label) }, onClick = {
+                                    tone = i
+                                    prefs.edit().putInt("cardInk", i).apply()
+                                    palette = false
+                                }, trailingIcon = { if (tone == i) Icon(Icons.Default.Check, null) })
+                            }
+                        }
+                    }
                 }
                 Surface(onClick = search, modifier = Modifier.then(searchGlass.bounds).border(1.dp, Line.copy(.65f), CircleShape), color = Card.copy(.76f), shape = CircleShape) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -59,11 +75,10 @@ internal fun VaultDashboardHeader(
             }
         }
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).border(1.dp, Line.copy(.7f), RoundedCornerShape(20.dp))) {
-        if (background != null) CardPhoto(background, Modifier.matchParentSize().blur(9.dp))
         Surface(onClick = favorites, shape = RoundedCornerShape(20.dp), color = Card2.copy(.78f)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Favorite, null, tint = Color(0xFF0075AF))
-                Text(tr("Favorit"), Modifier.weight(1f).padding(start = 12.dp), fontWeight = FontWeight.SemiBold)
+                Text(tr("Favorit"), color = ink, modifier = Modifier.weight(1f).padding(start = 12.dp), fontWeight = FontWeight.SemiBold)
                 Icon(Icons.Default.ChevronRight, null, tint = Muted)
             }
             }
