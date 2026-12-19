@@ -82,7 +82,7 @@ fun ActionRow(icon: ImageVector, label: String, destructive: Boolean = false, on
 @Composable
 fun ProgressChip(text: String, progress: Float?, onClick: () -> Unit) {
     val frost = LocalProgressGlass.current
-    DisposableEffect(frost) { onDispose { frost?.clear?.invoke() } }
+    DisposableEffect(Unit) { onDispose { frost?.clear?.invoke() } }
     Box(
         Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 96.dp),
         contentAlignment = Alignment.BottomCenter
@@ -294,6 +294,7 @@ internal fun ChecklistIcon(all: Boolean) {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun TagEditor(repo: VaultRepository, files: List<VaultFile>, cancel: () -> Unit, saved: () -> Unit) {
     var input by remember { mutableStateOf("") }
@@ -301,20 +302,47 @@ internal fun TagEditor(repo: VaultRepository, files: List<VaultFile>, cancel: ()
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val selection = files.toList()
+    val existing by produceState<Result<Map<String, Int>>?>(null, repo, selection) {
+        value = try {
+            Result.success(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repo.tagCounts(selection) })
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { Result.failure(e) }
+    }
     val tags = input.split(',').map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
-    VaultDialog(onDismissRequest = { if (!busy) cancel() }, title = { Text("Tag · ${files.size} file") },
+    VaultDialog(onDismissRequest = { if (!busy) cancel() }, title = { Text(tr("Kelola tag") + " · " + selection.size) },
         text = {
-            Column {
-                OutlinedTextField(input, { input = it.take(180) }, enabled = !busy,
-                    label = { Text("Pisahkan dengan koma") }, placeholder = { Text("pantai, liburan") }, maxLines = 3)
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                val counts = existing?.getOrNull()
+                when {
+                    existing == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    counts == null -> Text(tr("Tag tidak dapat dimuat"), color = MaterialTheme.colorScheme.error)
+                    counts.isEmpty() -> Text(tr("Belum ada tag"), color = Muted)
+                    else -> {
+                        Text(tr("Tag terpasang"), color = Muted, style = MaterialTheme.typography.labelMedium)
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            counts.forEach { (name, count) ->
+                                FilterChip(selected = name in tags, enabled = !busy, onClick = {
+                                    val next = if (name in tags) tags - name else tags + name
+                                    input = next.joinToString(", ")
+                                }, label = {
+                                    Text(if (selection.size > 1) "$name · $count/${selection.size}" else name)
+                                })
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(input, { input = it }, enabled = !busy,
+                    label = { Text(tr("Pisahkan dengan koma")) }, placeholder = { Text("pantai, liburan") }, maxLines = 3)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(remove, { remove = it }, enabled = !busy)
-                    Text("Hapus tag ini")
+                    Text(tr("Hapus tag ini"))
                 }
-                if (failed) Text("Tag gagal disimpan.", color = MaterialTheme.colorScheme.error)
+                if (failed) Text(tr("Tag gagal disimpan."), color = MaterialTheme.colorScheme.error)
             }
         }, confirmButton = {
-            ConfirmButton(if (remove) "Hapus" else "Tambahkan", enabled = tags.isNotEmpty() && !busy) {
+            ConfirmButton(if (remove) "Hapus" else "Tambahkan", enabled = tags.isNotEmpty() && !busy && existing?.isSuccess == true) {
                 val selected = files.toList()
                 busy = true
                 scope.launch {
