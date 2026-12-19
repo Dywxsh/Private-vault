@@ -30,6 +30,8 @@
 | **Sampah** | Pulihkan file yang masih diperlukan sebelum membuat cadangan. |
 | **Pengaturan** | Kelola PIN, biometrik, berbagi, cadangan, bahasa, dan pembaruan. Tersedia bahasa Indonesia, Inggris, Spanyol, Jerman, Mandarin, dan Jepang. |
 
+Di **Pengaturan**, ketuk **ⓘ** di sudut kanan atas kartu untuk melihat penjelasan fitur.
+
 **Pengaturan → Keamanan** menyediakan sakelar tangkapan dan rekaman layar yang awalnya mati. Jika diaktifkan, isi brankas yang terbuka dapat terekam. Layar kunci tetap dilindungi.
 
 ### Membuka dan mengeluarkan file
@@ -45,7 +47,7 @@ Di **Pengaturan**, pilih bagian **Berbagi file** tepat di atas **Tentang**.
 
 | Jalur | Pengirim | Penerima |
 | --- | --- | --- |
-| **Quick Share** | Buka **Pengaturan → Kirim paket terenkripsi**, pilih file dan buat kata sandi. Pilih **Quick Share** di menu Android, lalu **Gunakan kode QR** jika tersedia. | Pindai QR, terima file `.dhikabak`, lalu pilih **Pulihkan Backup**. Minta kata sandi lewat jalur terpisah. |
+| **Quick Share** | Buka **Pengaturan → Quick Share → Kirim**, pilih file dan buat kata sandi. Pilih **Quick Share** di menu Android, lalu **Gunakan kode QR** jika tersedia. | Pindai QR, terima file `.dhikabak`, lalu buka **Quick Share → Terima → Pilih file**. Minta kata sandi lewat jalur terpisah. |
 | **Bluetooth · Beta** | Ketuk **Kirim**, cocokkan ID penerima dan pilih file. | Ketuk **Terima**, ikuti petunjuk ID dan Bluetooth, lalu periksa permintaan sebelum menerima. |
 
 Paket Quick Share menyertakan nama folder asal. Pilih maksimal 50 file dengan total hingga 512 MiB per pengiriman.
@@ -65,7 +67,7 @@ Paket Quick Share menyertakan nama folder asal. Pilih maksimal 50 file dengan to
 
 ## Cadangan dan pemulihan
 
-1. **Backup penuh** — Buka **Pengaturan → Buat Backup**. Buat kata sandi, lalu simpan file `.dhikabak`. Setelah backup penuh pertama, bagian Cadangan menunjukkan perkiraan jumlah file baru atau berubah berdasarkan lokasi, ukuran, dan waktu modifikasi.
+1. **Backup penuh** — Buka **Pengaturan → Buat Backup**. Buat kata sandi, lalu simpan file `.dhikabak`. Ketuk **File belum dicadangkan** untuk melihat nama file dan folder asal. Sebelum ada catatan backup penuh, semua file aktif dihitung. Setelahnya, daftar ini menampilkan file baru, berpindah, atau berubah, termasuk perubahan favorit dan sampul komik. Aplikasi tidak memeriksa apakah arsip masih ada di lokasi tujuan.
 2. **Backup folder tertentu** — Tekan lama folder → **Pilih beberapa** → centang folder → **Backup**. Simpan di lokasi terpisah dari backup utama. Backup pilihan tidak mengubah acuan hitungan backup penuh.
 3. **Pemulihan** — Buka **Pengaturan → Pulihkan Backup**, pilih file dan masukkan kata sandi. Periksa jumlah file dan buka beberapa contoh media. PIN dan isi Sampah tidak disertakan.
 
