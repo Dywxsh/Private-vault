@@ -406,7 +406,7 @@ internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit) {
         }
     }
     Dialog(onDismissRequest = { mode = null }, properties = DialogProperties(usePlatformDefaultWidth = false,
-        dismissOnClickOutside = false, securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn)) {
+        dismissOnClickOutside = false, securePolicy = androidx.compose.ui.window.SecureFlagPolicy.Inherit)) {
         FrostWindow()
         Surface(Modifier.fillMaxSize(), color = glassTint) {
             Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
