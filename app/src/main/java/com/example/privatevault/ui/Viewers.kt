@@ -781,7 +781,16 @@ private fun CbzReaderContent(
     val zoom = remember(file) { CbzZoom() }
     zoom.vertical = verticalMode
     val zoomed by remember(zoom) { derivedStateOf { zoom.scale > 1.001f } }
-    LaunchedEffect(verticalMode) { zoom.reset() }
+    var lastMode by remember(file) { mutableStateOf(verticalMode) }
+    LaunchedEffect(verticalMode) {
+        zoom.reset()
+        if (verticalMode != lastMode && names.isNotEmpty()) {
+            val page = if (verticalMode) pager.currentPage else verticalListState.firstVisibleItemIndex
+            lastMode = verticalMode
+            if (verticalMode) verticalListState.scrollToItem(page.coerceIn(names.indices))
+            else pager.scrollToPage(page.coerceIn(names.indices))
+        }
+    }
     LaunchedEffect(pager.currentPage) { if (!verticalMode) zoom.reset() } // halaman baru mulai dari ukuran normal
     val density = LocalDensity.current
     val scrollConnection = remember(onInteraction) {
@@ -841,7 +850,11 @@ private fun CbzReaderContent(
             ) {
                 val h = size.height
                 val thumbH = (h / names.size.coerceAtLeast(1)).coerceAtLeast(30.dp.toPx())
-                val y = (h - thumbH) * (verticalListState.firstVisibleItemIndex.toFloat() / names.size.coerceAtLeast(1))
+                val first = verticalListState.layoutInfo.visibleItemsInfo.firstOrNull()
+                val fraction = verticalListState.firstVisibleItemScrollOffset.toFloat() / (first?.size ?: 1).coerceAtLeast(1)
+                val ratio = if (!verticalListState.canScrollForward) 1f else
+                    (verticalListState.firstVisibleItemIndex + fraction) / names.size.coerceAtLeast(1)
+                val y = (h - thumbH) * ratio.coerceIn(0f, 1f)
                 drawRoundRect(Color(0x55888888), Offset(size.width / 2 - 2.dp.toPx(), 0f),
                     androidx.compose.ui.geometry.Size(4.dp.toPx(), h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
                 drawRoundRect(Color.White, Offset(size.width / 2 - 3.dp.toPx(), y),
@@ -866,8 +879,8 @@ private fun CbzReaderContent(
                         if (locked) "Buka kunci perpindahan file" else "Kunci perpindahan file",
                         tint = if (locked) Color(0xFFFFD574) else Color.White)
                 }
-                FilterChip(selected = !verticalMode, onClick = { setVertical(false) }, colors = contrast, label = { Text("Geser") })
-                FilterChip(selected = verticalMode, onClick = { setVertical(true) }, colors = contrast, label = { Text("Gulir") })
+                FilterChip(selected = !verticalMode, onClick = { setVertical(false) }, colors = contrast, label = { Text(tr("Geser")) })
+                FilterChip(selected = verticalMode, onClick = { setVertical(true) }, colors = contrast, label = { Text(tr("Gulir")) })
                 if (onSetCover != null) IconButton(onClick = { coverCandidate = names[currentIndex.coerceIn(0, names.lastIndex)] }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.AddPhotoAlternate, "Jadikan sampul", tint = Color.White)
                 }
