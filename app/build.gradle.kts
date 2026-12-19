@@ -10,7 +10,30 @@ android {
     buildToolsVersion = "35.0.0"
     defaultConfig {
         applicationId = "com.dhika.app"
-        minSdk = 26; targetSdk = 35; versionCode = 22; versionName = "1.5.0"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 22
+        versionName = "1.5.0"
+    }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    flavorDimensions += "edition"
+    productFlavors {
+        create("stable") {
+            dimension = "edition"
+            applicationId = "com.dhika.app"
+            buildConfigField("boolean", "IS_EXPERIMENTAL", "false")
+            buildConfigField("String", "APP_BRAND", "\"Dhika App\"")
+        }
+        create("experimental") {
+            dimension = "edition"
+            applicationId = "com.avault.experimental"
+            versionNameSuffix = "-experimental"
+            buildConfigField("boolean", "IS_EXPERIMENTAL", "true")
+            buildConfigField("String", "APP_BRAND", "\"Avault\"")
+        }
     }
     signingConfigs {
         create("release") {
@@ -27,9 +50,11 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
-    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
 }
 dependencies {
     implementation("com.google.android.play:app-update:2.1.0")
