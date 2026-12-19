@@ -1297,7 +1297,6 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
     var pinDlg by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var confirmThumbs by remember { mutableStateOf(false) }
     val backup = rememberBackupUi(repo, onChanged)
     var moveOrig by remember { mutableStateOf(repo.moveOriginals) }
     Scaffold(containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground, topBar = { TopAppBar(title = { Text(tr("Pengaturan")) }, navigationIcon = { IconButton(onBack) { Icon(Icons.Default.ArrowBack, null) } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)) }) { pad ->
@@ -1308,8 +1307,8 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
                     ctx.getSharedPreferences("appearance", 0).edit().putBoolean("dark", it).apply()
                 }) })
             Text(tr("Keamanan"), color = Muted, fontWeight = FontWeight.SemiBold)
-            SettingCard(tr("Izinkan tangkapan dan rekaman layar"), Icons.Default.Screenshot,
-                "Saat aktif, isi brankas yang terbuka bisa terlihat dalam rekaman dan pratinjau aplikasi terbaru.",
+            SettingCard(tr("Izinkan screenshot"), Icons.Default.Screenshot,
+                "Izinkan screenshot saat di dalam aplikasi. Jika dimatikan, Anda tidak dapat melakukan screenshot.",
                 trailing = { Switch(allowCapture, onCheckedChange = { enabled ->
                     allowCapture = enabled
                     ctx.getSharedPreferences("appearance", 0).edit().putBoolean("allowCapture", enabled).apply()
@@ -1329,22 +1328,6 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
             SettingCard(tr("Pindahkan file asli"), Icons.Default.DriveFileMove,
                 action = { moveOrig = !moveOrig; repo.moveOriginals = moveOrig },
                 trailing = { Switch(moveOrig, { moveOrig = it; repo.moveOriginals = it }) })
-            SettingCard(tr("Perbarui thumbnail"), Icons.Default.Refresh,
-                action = { confirmThumbs = true })
-            if (confirmThumbs) VaultDialog(
-                onDismissRequest = { confirmThumbs = false },
-                title = { Text(tr("Perbarui thumbnail?")) },
-                text = { Text(tr("Thumbnail video dan komik akan dibuat ulang saat terlihat. Proses berjalan di latar belakang.")) },
-                confirmButton = { ConfirmButton(tr("Perbarui")) {
-                    confirmThumbs = false
-                    scope.launch {
-                        val n = withContext(Dispatchers.IO) { repo.rebuildThumbnails(video = true, comic = true, onlyDark = false) }
-                        android.widget.Toast.makeText(ctx, "$n thumbnail akan dibuat ulang", android.widget.Toast.LENGTH_SHORT).show()
-                        onChanged()
-                    }
-                } },
-                dismissButton = { CancelButton(tr("Batal")) { confirmThumbs = false } }
-            )
             Text(tr("Cadangan"), color = Muted, fontWeight = FontWeight.SemiBold)
             var received by remember { mutableIntStateOf(0) }
             SettingCard(tr("Buat Backup"), Icons.Default.Backup,
