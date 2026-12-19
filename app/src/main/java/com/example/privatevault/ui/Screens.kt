@@ -863,7 +863,7 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
     // Menu "Gambar" kini menampilkan semua jenis media (foto, video, komik) lewat tab, bukan hanya foto.
     val loaded by produceState<List<VaultFile>?>(catalog.lists[tabKey], catalog, tabKey) {
         value = catalog.lists[tabKey] ?: withContext(Dispatchers.IO) {
-            if (rootFiles) repo.rootFiles() else if (folder == null) repo.favorites() else repo.files(folder)
+            if (rootFiles) repo.allFiles() else if (folder == null) repo.favorites() else repo.files(folder)
         }.also { if (rootFiles || folder == null) catalog.lists[tabKey] = it }
     }
     val source = loaded.orEmpty()
@@ -908,9 +908,14 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
     var actionFolder by remember { mutableStateOf(false) }
     var infoFolder by remember { mutableStateOf(false) }
     var deleteFolder by remember { mutableStateOf(false) }
+    var importTarget by remember { mutableStateOf<File?>(null) }
+    var chooseImportFolder by remember { mutableStateOf(false) }
+    var createImportFolder by remember { mutableStateOf(false) }
+    var importFolderName by remember { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(PickDocsForMove()) { uris ->
-        val destination = folder ?: if (rootFiles) repo.rootFolder() else null
+        val destination = importTarget ?: folder ?: if (rootFiles) repo.rootFolder() else null
         if (destination != null) importInto(repo, destination, uris)
+        importTarget = null
     }
     LaunchedEffect(requestImport) {
         if (rootFiles && requestImport) {
@@ -926,7 +931,7 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
     Scaffold(containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = { TopAppBar(title = {
                 val heading = if (selecting) "${sel.size} ${tr("dipilih")}"
-                    else if (rootFiles) tr("Di Luar Folder") else folder?.name ?: tr("Favorit")
+                    else if (rootFiles) tr("Utama") else folder?.name ?: tr("Favorit")
                 Text(heading, Modifier.fillMaxWidth().padding(end = 6.dp).basicMarquee(iterations = Int.MAX_VALUE),
                     maxLines = 1, fontSize = 21.sp)
             },
@@ -998,7 +1003,7 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
                 }
             }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)) },
         floatingActionButton = { if (folder != null || (rootFiles && showBottomNav)) FloatingActionButton(
-            onClick = { if (Ops.running) Ops.showProgress() else { ExternalFlow.active = true; picker.launch(arrayOf("*/*")) } },
+            onClick = { if (Ops.running) Ops.showProgress() else if (rootFiles) chooseImportFolder = true else { ExternalFlow.active = true; picker.launch(arrayOf("*/*")) } },
             containerColor = Accent, contentColor = Color.White
         ) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1019,7 +1024,7 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
                 containerColor = Color0d
             ) {
                 NavigationBarItem(false, onHome, { Icon(Icons.Default.Home, null) }, label = { Text(tr("Beranda")) })
-                NavigationBarItem(rootFiles, onRootFiles, { Icon(Icons.Default.Image, null) }, label = { Text("Gambar") })
+                NavigationBarItem(rootFiles, onRootFiles, { Icon(Icons.Default.Folder, null) }, label = { Text("Utama") })
                 NavigationBarItem(!rootFiles, onFav, { Icon(Icons.Default.FavoriteBorder, null) }, label = { Text(tr("Favorit")) })
                 NavigationBarItem(false, onSettings, { Icon(Icons.Default.Settings, null) }, label = { Text(tr("Pengaturan")) })
             } else if (folder != null && !selecting && clipboard.isNotEmpty()) BottomAppBar(containerColor = Color0d) {
@@ -1069,6 +1074,57 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
             }
         }
     }
+    if (chooseImportFolder) VaultDialog(
+        onDismissRequest = { chooseImportFolder = false },
+        title = { Text(tr("Pilih folder tujuan")) },
+        confirmButton = {},
+        dismissButton = { CancelButton(tr("Batal")) { chooseImportFolder = false } },
+        text = {
+            Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val foldersForImport = remember(version, catalog) { repo.folders() }
+                if (foldersForImport.isEmpty()) Text(tr("Belum ada folder. Buat folder baru untuk menyimpan file."))
+                foldersForImport.forEach { destination ->
+                    FolderLine(repo, destination, null, repo.files(destination).size) {
+                        chooseImportFolder = false
+                        importTarget = destination
+                        ExternalFlow.active = true
+                        picker.launch(arrayOf("*/*"))
+                    }
+                }
+                OutlinedButton(onClick = {
+                    chooseImportFolder = false
+                    importFolderName = ""
+                    createImportFolder = true
+                }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Default.CreateNewFolder, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr("Buat folder baru"))
+                }
+            }
+        })
+    if (createImportFolder) VaultDialog(
+        onDismissRequest = { createImportFolder = false },
+        title = { Text(tr("Buat folder baru")) },
+        text = {
+            OutlinedTextField(value = importFolderName, onValueChange = { importFolderName = it },
+                label = { Text(tr("Nama folder")) }, singleLine = true)
+        },
+        confirmButton = { ConfirmButton(tr("Buat")) {
+            val name = importFolderName.trim()
+            if (name.isNotBlank()) {
+                if (repo.createFolder(name)) {
+                    val destination = File(repo.rootFolder(), name)
+                    createImportFolder = false
+                    importTarget = destination
+                    onChanged()
+                    ExternalFlow.active = true
+                    picker.launch(arrayOf("*/*"))
+                } else android.widget.Toast.makeText(ctx, tr("Nama folder tidak valid atau sudah ada"), android.widget.Toast.LENGTH_SHORT).show()
+            }
+        } },
+        dismissButton = { CancelButton(tr("Batal")) { createImportFolder = false } }
+    )
     if (batchRename) VaultDialog(
         onDismissRequest = { batchRename = false },
         title = { Text("Ganti nama beberapa file") },
