@@ -33,7 +33,7 @@ object AppUpdater {
         try {
             http.connectTimeout = 15000
             http.readTimeout = 30000
-            http.setRequestProperty("User-Agent", "DhikaApp-Android")
+            http.setRequestProperty("User-Agent", "${BuildConfig.APP_BRAND}-Android")
             http.useCaches = false
             require(http.responseCode == 200 && http.url.protocol == "https")
             return read(http)
@@ -43,6 +43,7 @@ object AppUpdater {
     private fun text(url: String) = request(url) { it.inputStream.bufferedReader().use { input -> input.readText() } }
 
     suspend fun check(context: Context): AppUpdate? = withContext(Dispatchers.IO) {
+        if (BuildConfig.IS_EXPERIMENTAL) return@withContext null
         val release = try {
             val json = JSONObject(text("https://api.github.com/repos/$REPO/releases/latest"))
             val version = json.getString("tag_name").removePrefix("v")
@@ -68,6 +69,7 @@ object AppUpdater {
 
     @Suppress("DEPRECATION")
     suspend fun download(ctx: Context, update: AppUpdate, report: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
+        check(!BuildConfig.IS_EXPERIMENTAL) { "Pembaruan tidak tersedia pada build eksperimental." }
         val expected = text(update.url + ".sha256").trim().takeWhile { !it.isWhitespace() }
         require(expected.matches(Regex("[a-fA-F0-9]{64}")))
         val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
@@ -117,7 +119,7 @@ fun UpdatePrompt(ctx: Context, release: AppUpdate?, close: () -> Unit) {
     fun open(intent: Intent) {
         try { ctx.startActivity(intent) } catch (_: Exception) { error = "Tidak dapat membuka tindakan ini." }
     }
-    VaultDialog(onDismissRequest = close, title = { Text(release?.let { "Dhika App v${it.versionName}" } ?: "Gagal memeriksa versi") },
+    VaultDialog(onDismissRequest = close, title = { Text(release?.let { "${BuildConfig.APP_BRAND} v${it.versionName}" } ?: "Gagal memeriksa versi") },
         text = {
             Column(Modifier.heightIn(max = 290.dp).verticalScroll(rememberScrollState())) {
                 Text(release?.notes?.ifBlank { "Catatan rilis tersedia di situs Dhika App." } ?: "Periksa koneksi atau buka situs resmi.")
