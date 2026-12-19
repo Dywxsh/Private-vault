@@ -1,5 +1,9 @@
 package com.example.privatevault.ui
 
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -119,10 +123,72 @@ internal fun PeekingSanta() {
 @Composable
 internal fun HolidayShelf(close: () -> Unit) {
     val art = holidayArt(true)
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    val labels = listOf(tr("Gambar"), tr("Video"), tr("Komik")).map { it.uppercase(java.util.Locale.ROOT) }
+    val title = tr("Selamat datang di Dhika App")
+    val wish = tr("Rayakan liburan dengan lebih seru dan menyenangkan!")
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (art == null) CircularProgressIndicator()
-        else Image(art, "Selamat datang di Dhika App. Rak gambar, video, dan komik. Rayakan liburan dengan lebih seru dan menyenangkan!",
-            Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
-        FilledTonalButton(close, Modifier.align(Alignment.TopEnd).padding(12.dp)) { Text("Tutup") }
+        else {
+            val ratio = art.width.toFloat() / art.height
+            val width = minOf(maxWidth, maxOf(320.dp, maxHeight * ratio))
+            Box(Modifier.width(width).verticalScroll(rememberScrollState())) {
+                Image(art, (labels + title + wish).joinToString(". "),
+                    Modifier.fillMaxWidth().aspectRatio(ratio).drawWithContent {
+                        drawContent()
+                        val canvas = drawContext.canvas.nativeCanvas
+                        val saved = canvas.save()
+                        // The shelf artwork is 863 × 1823. Scale overlays with the image, including on tablets.
+                        canvas.scale(size.width / 863f, size.height / 1823f)
+                        try {
+                            drawShelfCopy(canvas, labels, title, wish)
+                        } finally {
+                            canvas.restoreToCount(saved)
+                        }
+                    })
+            }
+        }
+        FilledTonalButton(close, Modifier.align(Alignment.TopEnd).padding(12.dp)) { Text(tr("Tutup")) }
+    }
+}
+
+private fun drawShelfCopy(canvas: android.graphics.Canvas, labels: List<String>, title: String, wish: String) {
+    val center = 431.5f
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = android.graphics.Paint.Align.CENTER
+    }
+    fun centered(text: String, y: Float, maxWidth: Float, fontSize: Float, face: android.graphics.Typeface) {
+        paint.typeface = face
+        paint.textSize = fontSize
+        val measured = paint.measureText(text)
+        if (measured > maxWidth) paint.textSize = fontSize * maxWidth / measured
+        paint.color = 0xff492611.toInt()
+        canvas.drawText(text, center, y - (paint.ascent() + paint.descent()) / 2, paint)
+    }
+    val bold = android.graphics.Typeface.DEFAULT_BOLD
+    listOf(402f, 780f, 1183f).forEachIndexed { index, y ->
+        paint.color = 0xff734221.toInt()
+        canvas.drawRoundRect(center - 84, y - 17, center + 84, y + 18, 8f, 8f, paint)
+        paint.shader = android.graphics.LinearGradient(0f, y - 16, 0f, y + 16,
+            0xffffe6b8.toInt(), 0xffeabd84.toInt(), android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(center - 82, y - 16, center + 82, y + 15, 7f, 7f, paint)
+        paint.shader = null
+        centered(labels[index], y - 1, 147f, 23f, bold)
+    }
+    // Two parchment panels preserve the divider and surrounding holiday ornaments.
+    fun panel(left: Float, top: Float, bottom: Float) {
+        paint.color = 0xffdfb888.toInt()
+        canvas.drawRoundRect(left, top, 863f - left, bottom, 26f, 26f, paint)
+        paint.color = 0xffffe9cb.toInt()
+        canvas.drawRoundRect(left + 2, top + 2, 861f - left, bottom - 2, 24f, 24f, paint)
+    }
+    panel(92f, 1331f, 1417f)
+    centered(title, 1374f, 632f, 52f, android.graphics.Typeface.create("serif", android.graphics.Typeface.BOLD))
+    panel(171f, 1474f, 1573f)
+    val split = wish.indices.filter { wish[it] == ' ' }.minByOrNull { kotlin.math.abs(it - wish.length / 2) }
+    if (split == null || wish.length < 25) {
+        centered(wish, 1523f, 485f, 31f, android.graphics.Typeface.DEFAULT)
+    } else {
+        centered(wish.take(split), 1503f, 486f, 31f, android.graphics.Typeface.DEFAULT)
+        centered(wish.drop(split + 1), 1542f, 486f, 31f, android.graphics.Typeface.DEFAULT)
     }
 }
