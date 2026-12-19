@@ -1,5 +1,7 @@
 package com.example.privatevault.ui
 
+import com.example.privatevault.BuildConfig
+
 import android.app.Activity
 import android.content.ContentUris
 import android.content.Context
@@ -128,7 +130,7 @@ fun rememberExportUi(repo: VaultRepository, onChanged: () -> Unit = {}, onStarte
             onDismissRequest = { pending = null },
             title = { Text("Ekspor ke Downloads") },
             text = { Column {
-                Text("${files.size} file akan disalin ke Downloads/Dhika App dan dapat dilihat di luar brankas.")
+                Text("${files.size} file akan disalin ke Downloads/${BuildConfig.APP_BRAND} dan dapat dilihat di luar brankas.")
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Checkbox(move, { move = it })
                     Text("Pindahkan dan hapus dari brankas setelah berhasil")
@@ -307,7 +309,7 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
         if (pw != null) {
             pendingPw = pw
             ExternalFlow.active = true
-            folderPicker.launch("DhikaApp-${if (folders == null) "full" else "folders"}-${System.currentTimeMillis()}.dhikabak")
+            folderPicker.launch("${BuildConfig.APP_BRAND.replace(" ", "")}-${if (folders == null) "full" else "folders"}-${System.currentTimeMillis()}.dhikabak")
         }
     }
     restoreUri?.let { uri ->
