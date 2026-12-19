@@ -41,19 +41,19 @@ internal fun VaultDashboardHeader(
             }
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Brankas saya", Modifier.weight(1f), color = ink, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)
+                    Text(tr("Brankas saya"), Modifier.weight(1f), color = ink, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)
                     FilledTonalIconButton(onClick = onEditBackground, modifier = Modifier.size(42.dp)) {
                         Icon(Icons.Default.Edit, "Ubah foto latar Brankas saya", tint = ink)
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (ready) "$count file  ·  $folders folder" else "Memuat koleksi…", color = ink, modifier = Modifier.weight(1f))
+                    Text(if (ready) "$count ${tr("file")}  ·  $folders ${tr("folder")}" else tr("Memuat koleksi…"), color = ink, modifier = Modifier.weight(1f))
                 }
                 Surface(onClick = search, modifier = Modifier.then(searchGlass.bounds).border(1.dp, Line.copy(.65f), CircleShape), color = Card.copy(.76f), shape = CircleShape) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Search, null, tint = ink)
                         Spacer(Modifier.width(10.dp))
-                        Text("Cari file atau tag", color = ink)
+                        Text(tr("Cari file atau tag"), color = ink)
                     }
                 }
             }
@@ -63,7 +63,7 @@ internal fun VaultDashboardHeader(
         Surface(onClick = favorites, shape = RoundedCornerShape(20.dp), color = Card2.copy(.78f)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Favorite, null, tint = Color(0xFF0075AF))
-                Text("Favorit", Modifier.weight(1f).padding(start = 12.dp), fontWeight = FontWeight.SemiBold)
+                Text(tr("Favorit"), Modifier.weight(1f).padding(start = 12.dp), fontWeight = FontWeight.SemiBold)
                 Icon(Icons.Default.ChevronRight, null, tint = Muted)
             }
             }
@@ -97,7 +97,7 @@ internal fun HomeGreeting(onTrash: () -> Unit) {
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 76.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text(greeting, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall,
+            Text(tr(greeting), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold)
             FilledTonalIconButton(onClick = onTrash) { Icon(Icons.Default.DeleteOutline, "Sampah") }
         }
