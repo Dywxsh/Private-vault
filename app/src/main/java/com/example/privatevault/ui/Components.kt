@@ -18,6 +18,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -57,12 +58,12 @@ fun ConfirmButton(text: String, destructive: Boolean = false, enabled: Boolean =
         shape = RoundedCornerShape(topStart = corner, topEnd = corner, bottomStart = corner, bottomEnd = 8.dp),
         colors = if (destructive) ButtonDefaults.buttonColors(containerColor = Danger, contentColor = Color.White)
                  else ButtonDefaults.buttonColors()
-    ) { Text(text) }
+    ) { Text(tr(text)) }
 }
 
 @Composable
 fun CancelButton(text: String = "Batal", enabled: Boolean = true, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, enabled = enabled, shape = androidx.compose.foundation.shape.CircleShape) { Text(text) }
+    OutlinedButton(onClick = onClick, enabled = enabled, shape = androidx.compose.foundation.shape.CircleShape) { Text(tr(text)) }
 }
 
 @Composable
@@ -74,32 +75,35 @@ fun ActionRow(icon: ImageVector, label: String, destructive: Boolean = false, on
     ) {
         Icon(icon, null, tint = if (destructive) DangerText else Accent)
         Spacer(Modifier.width(14.dp))
-        Text(label, color = if (destructive) DangerText else MaterialTheme.colorScheme.onSurface)
+        Text(tr(label), color = if (destructive) DangerText else MaterialTheme.colorScheme.onSurface)
     }
 }
 
 @Composable
 fun ProgressChip(text: String, progress: Float?, onClick: () -> Unit) {
+    val frost = LocalProgressGlass.current
+    DisposableEffect(frost) { onDispose { frost?.clear?.invoke() } }
     Box(
-        Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, bottom = 96.dp),
+        Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 96.dp),
         contentAlignment = Alignment.BottomCenter
     ) {
-        Surface(onClick = onClick, shape = RoundedCornerShape(30.dp), color = Card.copy(.96f),
-            border = androidx.compose.foundation.BorderStroke(1.dp, Line), shadowElevation = 6.dp) {
-            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+        Surface(onClick = onClick, modifier = Modifier.widthIn(max = 340.dp).then(frost?.bounds ?: Modifier)
+            .background(glassBrush, RoundedCornerShape(30.dp)), shape = RoundedCornerShape(30.dp), color = Color.Transparent,
+            border = androidx.compose.foundation.BorderStroke(1.dp, Line.copy(.65f)), shadowElevation = 0.dp) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                     if (progress == null) CircularProgressIndicator(color = Accent)
                     else {
                         CircularProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxSize(),
-                            trackColor = Line.copy(.4f), strokeWidth = 5.dp, color = Accent)
+                            trackColor = Line.copy(.4f), strokeWidth = 3.dp, color = Accent)
                         Text("${(progress * 100).toInt()}%", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
                     }
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(text.substringBefore(" · "), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(tr(text.substringBefore(" · ")), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     Text(text.substringAfter(" · ", "Lihat progres"), color = Muted, fontSize = 12.sp,
-                        maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
                 Icon(Icons.Default.ExpandLess, "Tampilkan progres", tint = Accent)
             }
@@ -221,8 +225,8 @@ internal fun VaultDialog(
     text: (@Composable () -> Unit)? = null
 ) {
     AlertDialog(onDismissRequest = onDismissRequest, confirmButton = { FrostWindow(); confirmButton() }, dismissButton = dismissButton,
-        title = title, text = text, icon = icon, shape = RoundedCornerShape(28.dp), containerColor = Card.copy(.90f),
-        modifier = Modifier.snowTrim().border(1.dp, Line, RoundedCornerShape(28.dp)), tonalElevation = 0.dp)
+        title = title, text = text, icon = icon, shape = RoundedCornerShape(28.dp), containerColor = Color.Transparent,
+        modifier = Modifier.background(glassBrush, RoundedCornerShape(28.dp)).snowTrim().border(1.dp, Line, RoundedCornerShape(28.dp)), tonalElevation = 0.dp)
 }
 
 // Draw above opaque surfaces, within the top padding of the card or dialog.
@@ -268,16 +272,16 @@ internal fun FrostWindow() {
         val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
         window?.apply {
             addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-            attributes = attributes.apply { setBlurBehindRadius(22) }
+            attributes = attributes.apply { setBlurBehindRadius(16) }
         }
         onDispose { window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND) }
     }
 }
 
 @Composable
-internal fun ChecklistIcon() {
+internal fun ChecklistIcon(all: Boolean) {
     val tint = LocalContentColor.current
-    Canvas(Modifier.size(24.dp).semantics { contentDescription = "Pilih semua" }) {
+    Canvas(Modifier.size(24.dp).semantics { contentDescription = if (all) tr("Batal") else tr("Pilih semua") }) {
         val unit = size.width / 24
         fun stroke(x: Float, y: Float, end: Float, bottom: Float) =
             drawLine(tint, Offset(x * unit, y * unit), Offset(end * unit, bottom * unit), 1.9f * unit, androidx.compose.ui.graphics.StrokeCap.Round)
@@ -322,4 +326,19 @@ internal fun TagEditor(repo: VaultRepository, files: List<VaultFile>, cancel: ()
                 }
             }
         }, dismissButton = { CancelButton(enabled = !busy, onClick = cancel) })
+}
+
+@Composable
+internal fun GlassActions(expanded: Boolean, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    if (!expanded) return
+    androidx.compose.ui.window.Dialog(onDismissRequest = dismiss, properties = androidx.compose.ui.window.DialogProperties(
+        usePlatformDefaultWidth = false, securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn)) {
+        FrostWindow()
+        Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = dismiss)
+            .safeDrawingPadding().padding(horizontal = 14.dp, vertical = 58.dp), contentAlignment = Alignment.TopEnd) {
+            Column(Modifier.width(252.dp).clip(RoundedCornerShape(24.dp)).background(glassBrush)
+                .border(1.dp, Line.copy(.55f), RoundedCornerShape(24.dp))
+                .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(vertical = 8.dp), content = content)
+        }
+    }
 }
