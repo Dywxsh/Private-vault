@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import com.example.privatevault.R
+import com.example.privatevault.BuildConfig
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,6 +30,7 @@ internal fun FeatureNotes() {
 
 @Composable
 internal fun SupportLinks() {
+    if (BuildConfig.IS_EXPERIMENTAL) return
     var open by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     fun visit(address: String) {
