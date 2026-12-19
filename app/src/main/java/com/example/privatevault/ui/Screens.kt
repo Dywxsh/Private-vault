@@ -198,7 +198,7 @@ fun LockScreen(pm: PinManager, onUnlocked: () -> Unit) {
                         enter = androidx.compose.animation.fadeIn(tween(140)) + androidx.compose.animation.expandVertically(tween(160)),
                         exit = androidx.compose.animation.fadeOut(tween(100)) + androidx.compose.animation.shrinkVertically(tween(120))
                     ) {
-                        Text(error, color = Color(0xFFAB244A), fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             modifier = Modifier.padding(top = 12.dp))
                     }
                 }
@@ -734,7 +734,7 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
         ) { importHidden = false }
     }
     if (allFolders) FolderDirectory(repo, folders, home, { allFolders = false },
-        { allFolders = false; onFolder(it) }, { renameFolderTarget = it }, { deleteFolder = it }, { newDialog = true })
+        { allFolders = false; onFolder(it) }, { renameFolderTarget = it }, { deleteFolder = it }, { newDialog = true }, { actionFolder = it })
     if (chooseDest) VaultDialog(onDismissRequest = { chooseDest = false }, title = { Text(tr("Simpan ke folder")) }, confirmButton = {},
         dismissButton = { CancelButton(tr("Batal")) { chooseDest = false } },
         text = {
@@ -1012,7 +1012,7 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
                                 onClick = { selMenu = false; onClipboardChange(sel.toList()); sel.clear() })
                             DropdownMenuItem(text = { Text(tr("Keluarkan file")) }, leadingIcon = { Icon(Icons.Default.FileDownload, null) },
                                 onClick = { selMenu = false; val chosen = sel.toList(); sel.clear(); exportFiles(chosen) })
-                            DropdownMenuItem(text = { Text(tr("Pindahkan ke Sampah"), color = Color(0xFFFF6B73)) },
+                            DropdownMenuItem(text = { Text(tr("Pindahkan ke Sampah"), color = MaterialTheme.colorScheme.error) },
                                 leadingIcon = { Icon(Icons.Default.Delete, null, tint = Color(0xFFFF6B73)) },
                                 onClick = { selMenu = false; confirmDelete = true })
                         }
@@ -1304,7 +1304,7 @@ fun TrashScreen(repo: VaultRepository, onBack: () -> Unit, onChanged: () -> Unit
                     items.filter { it.file.absolutePath in paths }.forEach { repo.restore(it) }
                     selected.clear(); version++; onChanged()
                 }) { Text("${tr("Pulihkan")} (${selected.size})") }
-                TextButton(onClick = { pending = items.filter { it.file.absolutePath in selected } }) { Text("${tr("Hapus")} (${selected.size})", color = Color(0xFFFF6B73)) }
+                TextButton(onClick = { pending = items.filter { it.file.absolutePath in selected } }) { Text("${tr("Hapus")} (${selected.size})", color = MaterialTheme.colorScheme.error) }
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)) }) { pad ->
@@ -1365,11 +1365,11 @@ fun TrashScreen(repo: VaultRepository, onBack: () -> Unit, onChanged: () -> Unit
 }
 
 @Composable
-internal fun FolderLine(repo: VaultRepository, dir: File, cover: VaultFile?, count: Int, open: () -> Unit) {
+internal fun FolderLine(repo: VaultRepository, dir: File, cover: VaultFile?, count: Int, hold: (() -> Unit)? = null, open: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(21.dp))
         .background(if (nightMode) Color(0xFF213949) else Color.White)
         .border(1.dp, Accent.copy(.44f), RoundedCornerShape(21.dp))
-        .bouncyClick(onClick = open).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        .bouncyClick(onClick = open, onLongClick = hold).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(60.dp).clip(RoundedCornerShape(15.dp)).background(Card2), Alignment.Center) {
             if (cover != null) FolderCover(repo, cover)
             else Icon(Icons.Default.Folder, null, tint = Accent, modifier = Modifier.size(32.dp))
@@ -1384,7 +1384,7 @@ internal fun FolderLine(repo: VaultRepository, dir: File, cover: VaultFile?, cou
 
 @Composable
 private fun FolderDirectory(repo: VaultRepository, dirs: List<File>, home: HomeData?, close: () -> Unit,
-    open: (File) -> Unit, edit: (File) -> Unit, delete: (File) -> Unit, create: () -> Unit) {
+    open: (File) -> Unit, edit: (File) -> Unit, delete: (File) -> Unit, create: () -> Unit, longPress: (File) -> Unit) {
     androidx.compose.ui.window.Dialog(onDismissRequest = close, properties = androidx.compose.ui.window.DialogProperties(
         usePlatformDefaultWidth = false, securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn)) {
         FrostWindow()
@@ -1425,7 +1425,7 @@ private fun FolderDirectory(repo: VaultRepository, dirs: List<File>, home: HomeD
                                         offset = (offset + delta).coerceIn(-width, 0f)
                                     }
                                 }) {
-                                FolderLine(repo, dir, home?.covers?.get(dir), home?.counts?.get(dir) ?: 0) {
+                                FolderLine(repo, dir, home?.covers?.get(dir), home?.counts?.get(dir) ?: 0, hold = { active = null; longPress(dir) }) {
                                     if (active == null) open(dir) else active = null
                                 }
                             }
