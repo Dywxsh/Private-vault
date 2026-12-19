@@ -87,7 +87,7 @@ fun ProgressChip(text: String, progress: Float?, onClick: () -> Unit) {
         Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 96.dp),
         contentAlignment = Alignment.BottomCenter
     ) {
-        Surface(onClick = onClick, modifier = Modifier.widthIn(max = 340.dp).then(frost?.bounds ?: Modifier)
+        Surface(onClick = onClick, contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.widthIn(max = 340.dp).then(frost?.bounds ?: Modifier)
             .background(glassBrush, RoundedCornerShape(30.dp)), shape = RoundedCornerShape(30.dp), color = Color.Transparent,
             border = androidx.compose.foundation.BorderStroke(1.dp, Line.copy(.65f)), shadowElevation = 0.dp) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
