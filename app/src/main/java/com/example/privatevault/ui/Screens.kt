@@ -770,6 +770,30 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
     }
     infoFile?.let { FileInfoDialog(it) { infoFile = null } }
     deleteFile?.let { file -> VaultDialog(onDismissRequest = { deleteFile = null }, icon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) }, title = { Text(tr("Hapus file?")) }, text = { Text(tr("File akan dipindahkan ke Sampah selama 30 hari.")) }, confirmButton = { ConfirmButton(tr("Ya, hapus"), destructive = true) { deleteFile = null; scope.launch { withContext(Dispatchers.IO) { repo.delete(file) }; onChanged() } } }, dismissButton = { CancelButton(tr("Tidak")) { deleteFile = null } }) }
+    var chosen by remember { mutableStateOf(emptySet<File>()) }
+    var chooseFolders by remember { mutableStateOf(false) }
+    if (chooseFolders) VaultDialog(onDismissRequest = { chooseFolders = false },
+        title = { Text("Pilih folder · ${chosen.size}") },
+        text = {
+            Column {
+                Text("Simpan terpisah dari backup utama agar cadangan tidak tertimpa.", color = Muted, fontSize = 13.sp)
+                LazyColumn(Modifier.heightIn(max = 260.dp)) {
+                    items(folders, key = { it.absolutePath }) { dir ->
+                        Row(Modifier.fillMaxWidth().clickable {
+                            chosen = if (dir in chosen) chosen - dir else chosen + dir
+                        }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(dir in chosen, onCheckedChange = null)
+                            Text(dir.name, Modifier.padding(start = 12.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { Button(enabled = chosen.isNotEmpty(), onClick = {
+            chooseFolders = false
+            backup.startFolders(chosen)
+        }) { Text("Backup") } },
+        dismissButton = { CancelButton(tr("Batal")) { chooseFolders = false } })
     actionFolder?.let { folder ->
         VaultDialog(
             onDismissRequest = { actionFolder = null },
@@ -778,10 +802,16 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
             text = {
                 Column {
                     Text("${home?.counts?.get(folder) ?: 0} ${tr("file")}", color = Muted)
-                    ActionRow(Icons.Default.FolderOpen, "Buka folder") { actionFolder = null; onFolder(folder) }
-                    ActionRow(Icons.Default.Edit, tr("Ganti Nama")) { actionFolder = null; renameFolderTarget = folder }
-                    ActionRow(Icons.Default.Info, "Informasi") { actionFolder = null; infoFolder = folder }
-                    ActionRow(Icons.Default.Delete, tr("Hapus Folder"), destructive = true) { actionFolder = null; deleteFolder = folder }
+                    DropdownMenuItem(text = { Text("Pilih beberapa") }, leadingIcon = { Icon(Icons.Default.CheckCircle, null) },
+                        onClick = { actionFolder = null; chosen = setOf(folder); chooseFolders = true })
+                    DropdownMenuItem(text = { Text(tr("Ganti Nama")) }, leadingIcon = { Icon(Icons.Default.Edit, null) },
+                        onClick = { actionFolder = null; renameFolderTarget = folder })
+                    DropdownMenuItem(text = { Text("Informasi") }, leadingIcon = { Icon(Icons.Default.Info, null) },
+                        onClick = { actionFolder = null; infoFolder = folder })
+                    HorizontalDivider()
+                    DropdownMenuItem(text = { Text(tr("Hapus Folder"), color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
+                        onClick = { actionFolder = null; deleteFolder = folder })
                 }
             },
             confirmButton = {},
@@ -821,7 +851,10 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
     val tabKey = if (rootFiles) "root" else folder?.absolutePath ?: "fav"
     var tab by remember { mutableStateOf(TabMemory.get(tabKey)) }
     val sel = remember { mutableStateListOf<VaultFile>() }
-    androidx.activity.compose.BackHandler(enabled = sel.isNotEmpty()) { sel.clear() }
+    var keepSelection by remember { mutableStateOf(false) }
+    val selecting = keepSelection || sel.isNotEmpty()
+    LaunchedEffect(sel.size) { if (sel.isNotEmpty()) keepSelection = false }
+    androidx.activity.compose.BackHandler(enabled = selecting) { keepSelection = false; sel.clear() }
     var menu by remember { mutableStateOf(false) }; var rename by remember { mutableStateOf(false) }; var moveDlg by remember { mutableStateOf(false) }
     var sortSheet by remember { mutableStateOf(false) }
     var folderSearchOpen by remember(tabKey) { mutableStateOf(false) }
@@ -912,18 +945,18 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
         }
     }
     val importGlass = if (importing && importHidden) rememberDockFrost() else null
-    val searchGlass = if (folderSearchOpen && sel.isEmpty()) rememberDockFrost() else null
+    val searchGlass = if (folderSearchOpen && !selecting) rememberDockFrost() else null
     if (searchGlass != null) Box(Modifier.fillMaxSize().then(searchGlass.source).skyBackdrop())
     Scaffold(modifier = importGlass?.source ?: Modifier, containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = { TopAppBar(title = {
-                val heading = if (sel.isNotEmpty()) "${sel.size} ${tr("dipilih")}"
+                val heading = if (selecting) "${sel.size} ${tr("dipilih")}"
                     else if (rootFiles) tr("Di Luar Folder") else folder?.name ?: tr("Favorit")
                 Text(heading, Modifier.fillMaxWidth().padding(end = 6.dp).basicMarquee(iterations = Int.MAX_VALUE),
                     maxLines = 1, fontSize = 21.sp)
             },
-            navigationIcon = { if (sel.isNotEmpty()) IconButton({ sel.clear() }) { Icon(Icons.Default.Close, "Batal pilih") } else if (!rootFiles && folder != null) IconButton(onBack) { Icon(Icons.Default.ArrowBack, tr("Kembali")) } },
+            navigationIcon = { if (selecting) IconButton({ keepSelection = false; sel.clear() }) { Icon(Icons.Default.Close, "Batal pilih") } else if (!rootFiles && folder != null) IconButton(onBack) { Icon(Icons.Default.ArrowBack, tr("Kembali")) } },
             actions = {
-                if (sel.isEmpty()) {
+                if (!selecting) {
                     if (searchGlass == null) IconButton(onClick = { folderSearchOpen = true }) {
                         Icon(Icons.Default.Search, "Cari file di sini")
                     } else {
@@ -962,13 +995,14 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
                     val inFav = folder == null && !rootFiles
                     IconButton(onClick = { val allSelected = sel.size == items.size && sel.toSet().containsAll(items)
                         sel.clear()
+                        keepSelection = allSelected
                         if (!allSelected) sel.addAll(items)
                     }) { ChecklistIcon(sel.size == items.size) }
-                    IconButton(onClick = { sel.forEach { repo.setFav(it, !inFav) }; sel.clear(); onChanged() }) {
+                    IconButton(enabled = sel.isNotEmpty(), onClick = { sel.forEach { repo.setFav(it, !inFav) }; sel.clear(); onChanged() }) {
                         Icon(if (inFav) Icons.Default.FavoriteBorder else Icons.Default.Favorite, if (inFav) "Hapus dari favorit" else tr("Favorit"))
                     }
                     Box {
-                        FilledTonalIconButton(onClick = { selMenu = true }) { Icon(Icons.Default.MoreVert, "Tindakan lain") }
+                        FilledTonalIconButton(enabled = sel.isNotEmpty(), onClick = { selMenu = true }) { Icon(Icons.Default.MoreVert, "Tindakan lain") }
                         GlassActions(selMenu, { selMenu = false }) {
                             DropdownMenuItem(text = { Text(tr("Kelola tag")) }, leadingIcon = { Icon(Icons.Default.Label, null) },
                                 onClick = { selMenu = false; editingTags = true })
@@ -1010,7 +1044,7 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
                 NavigationBarItem(rootFiles, onRootFiles, { Icon(Icons.Default.Image, null) }, label = { Text("Gambar") })
                 NavigationBarItem(!rootFiles, onFav, { Icon(Icons.Default.FavoriteBorder, null) }, label = { Text(tr("Favorit")) })
                 NavigationBarItem(false, onSettings, { Icon(Icons.Default.Settings, null) }, label = { Text(tr("Pengaturan")) })
-            } else if (folder != null && sel.isEmpty() && clipboard.isNotEmpty()) BottomAppBar(containerColor = Color0d) {
+            } else if (folder != null && !selecting && clipboard.isNotEmpty()) BottomAppBar(containerColor = Color0d) {
                 TextButton(onClick = {
                     val pending = clipboard.toList()
                     scope.launch {
@@ -1043,11 +1077,11 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
                 LazyVerticalGrid(state = gridState, columns = GridCells.Adaptive(minSize = 104.dp), contentPadding = PaddingValues(start = 10.dp, top = 4.dp, end = 10.dp, bottom = if (folder == null) dockClearance else 88.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(items, key = { it.file.absolutePath }) { f ->
                         Thumb(repo, f,
-                            selected = if (sel.isNotEmpty()) sel.contains(f) else null,
+                            selected = if (selecting) sel.contains(f) else null,
                             onToggle = { if (sel.contains(f)) sel.remove(f) else sel.add(f) },
                             onLongClick = { if (f !in sel) sel.add(f) }
                         ) {
-                            if (sel.isNotEmpty()) {
+                            if (selecting) {
                                 if (sel.contains(f)) sel.remove(f) else sel.add(f)
                             } else onFile(f, items, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
                         }
@@ -1190,6 +1224,14 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
             )
             Text(tr("Semua file & thumbnail dienkripsi AES-256 di penyimpanan privat aplikasi."), color = Muted, fontSize = 13.sp)
             Text(tr("Cadangan"), color = Muted, fontWeight = FontWeight.SemiBold)
+            val pendingCount by produceState<Pair<Int, Boolean>?>(null, Ops.running, repo) {
+                if (!Ops.running) value = withContext(Dispatchers.IO) { repo.pendingBackupCount() }
+            }
+            pendingCount?.let { (count, known) ->
+                Text(if (known) "$count file baru atau berubah sejak backup penuh terakhir"
+                     else "$count file di brankas. Hitungan akan aktif setelah backup penuh pertama di versi ini.",
+                     color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+            }
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card).clickable { backup.startBackup() }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Backup, null, tint = Accent)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(tr("Buat Backup")); Text(tr("Simpan semua isi brankas ke satu file"), color = Muted, fontSize = 12.sp) }
@@ -1323,7 +1365,7 @@ fun TrashScreen(repo: VaultRepository, onBack: () -> Unit, onChanged: () -> Unit
 }
 
 @Composable
-private fun FolderLine(repo: VaultRepository, dir: File, cover: VaultFile?, count: Int, open: () -> Unit) {
+internal fun FolderLine(repo: VaultRepository, dir: File, cover: VaultFile?, count: Int, open: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(21.dp))
         .background(if (nightMode) Color(0xFF213949) else Color.White)
         .border(1.dp, Accent.copy(.44f), RoundedCornerShape(21.dp))
@@ -1358,27 +1400,26 @@ private fun FolderDirectory(repo: VaultRepository, dirs: List<File>, home: HomeD
                     Modifier.padding(vertical = 16.dp), color = Muted, fontSize = 13.sp)
                 LazyColumn(contentPadding = PaddingValues(4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(dirs, key = { it.absolutePath }) { dir ->
-                        val width = with(androidx.compose.ui.platform.LocalDensity.current) { 110.dp.toPx() }
+                        val width = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
                         var offset by remember(width) { mutableFloatStateOf(if (active == dir) -width else 0f) }
                         var dragging by remember { mutableStateOf(false) }
                         LaunchedEffect(active == dir, dragging, width) {
                             if (!dragging) androidx.compose.animation.core.animate(
                                 initialValue = offset, targetValue = if (active == dir) -width else 0f,
-                                animationSpec = tween(155)
+                                animationSpec = tween(120)
                             ) { value, _ -> if (!dragging) offset = value }
                         }
                         Box(Modifier.fillMaxWidth().shadow(3.dp, RoundedCornerShape(21.dp)).clip(RoundedCornerShape(21.dp)).background(Card2)) {
-                            if (active == dir || offset < 0f) Row(Modifier.align(Alignment.CenterEnd).width(110.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly) {
-                                IconButton({ active = null; edit(dir) }) { Icon(Icons.Default.Edit, "Edit", tint = Accent) }
-                                IconButton({ active = null; delete(dir) }) { Icon(Icons.Default.DeleteOutline, tr("Hapus"), tint = MaterialTheme.colorScheme.error) }
+                            if (active == dir || offset < 0f) Column(Modifier.align(Alignment.CenterEnd).width(56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                IconButton({ active = null; edit(dir) }, Modifier.height(40.dp)) { Icon(Icons.Default.Edit, "Edit", tint = Accent) }
+                                IconButton({ active = null; delete(dir) }, Modifier.height(40.dp)) { Icon(Icons.Default.DeleteOutline, tr("Hapus"), tint = MaterialTheme.colorScheme.error) }
                             }
                             Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(offset.toInt(), 0) }
                                 .pointerInput(dir, width) {
                                     detectHorizontalDragGestures(
                                         onDragStart = { dragging = true },
                                         onDragCancel = { dragging = false },
-                                        onDragEnd = { active = if (offset < -width * .4f) dir else null; dragging = false }
+                                        onDragEnd = { active = if (offset < -width * (if (active == dir) .8f else .18f)) dir else null; dragging = false }
                                     ) { change, delta ->
                                         change.consume()
                                         offset = (offset + delta).coerceIn(-width, 0f)
