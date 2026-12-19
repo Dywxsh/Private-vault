@@ -55,6 +55,7 @@ class MainActivity : FragmentActivity() {
             VaultTheme {
                 var locked by remember { mutableStateOf(true) }
                 var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
+                var checkFailed by remember { mutableStateOf(false) }
                 var checkingUpdates by remember { mutableStateOf(false) }
                 val updateScope = rememberCoroutineScope()
                 val playInstall = remember { installedByPlay(this@MainActivity) }
@@ -69,7 +70,7 @@ class MainActivity : FragmentActivity() {
                                 if (update != null) availableUpdate = update
                                 else Toast.makeText(this@MainActivity, "Aplikasi sudah menggunakan versi terbaru.", Toast.LENGTH_LONG).show()
                             }.onFailure {
-                                Toast.makeText(this@MainActivity, "Tidak dapat memeriksa pembaruan. Periksa koneksi internet.", Toast.LENGTH_LONG).show()
+                                checkFailed = true
                             }
                         }
                     }
@@ -185,30 +186,111 @@ class MainActivity : FragmentActivity() {
                     if (playInstall) PlayUpdates(this@MainActivity, playRequest)
                     if (availableUpdate == null && screen == Screen.Home) FeatureNotes()
                     OpsHost() // dialog progres/hasil backup & pemulihan
-                    availableUpdate?.let { update ->
-                        VaultDialog(
-                            onDismissRequest = { availableUpdate = null },
-                            title = { Text("Pembaruan tersedia") },
-                            text = { Text("Dhika App versi ${update.versionName} tersedia. Unduh APK resmi, lalu buka unduhan untuk memasangnya.") },
-                            confirmButton = {
-                                TextButton(onClick = {
-                                    try {
-                                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadPage))
-                                            .addCategory(Intent.CATEGORY_BROWSABLE))
-                                        availableUpdate = null
-                                    } catch (_: ActivityNotFoundException) {
-                                        Toast.makeText(this@MainActivity, "Tidak ada browser untuk membuka GitHub Releases.", Toast.LENGTH_LONG).show()
-                                    }
-                                }) { Text("Unduh pembaruan") }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { availableUpdate = null }) { Text("Nanti") }
-                            }
-                        )
+                    if (availableUpdate != null || checkFailed) UpdatePrompt(this@MainActivity, availableUpdate) {
+                        availableUpdate = null
+                        checkFailed = false
                     }
                 }
-
             }
+        }
+    }
+}
+
+// No repository, PIN manager, navigation into the vault or persistent URI grant.
+class ExternalViewerActivity : androidx.activity.ComponentActivity() {
+    @Suppress("DEPRECATION")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val sources = runCatching {
+            when (intent.action) {
+                Intent.ACTION_VIEW -> listOfNotNull(intent.data)
+                Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+                Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+                else -> emptyList()
+            }.take(100).filter {
+                it.scheme == "content" && !it.authority.isNullOrBlank() &&
+                    it.authority!!.substringAfterLast('@') != "$packageName.updates"
+            }
+        }.getOrDefault(emptyList())
+        if (sources.isEmpty()) { finish(); return }
+        setContent {
+            VaultTheme {
+                var index by remember { mutableIntStateOf(0) }
+                Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        IconButton(onClick = { finish() }) { Icon(Icons.Default.Close, "Tutup") }
+                        Text("Pratinjau · ${index + 1}/${sources.size}", Modifier.weight(1f))
+                        IconButton(enabled = index > 0, onClick = { index-- }) { Icon(Icons.Default.ChevronLeft, "Sebelumnya") }
+                        IconButton(enabled = index < sources.lastIndex, onClick = { index++ }) { Icon(Icons.Default.ChevronRight, "Berikutnya") }
+                    }
+                    key(index) { Preview(sources[index]) }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Preview(uri: Uri) {
+        var ready by remember { mutableStateOf<File?>(null) }
+        var failed by remember { mutableStateOf(false) }
+        var vertical by remember { mutableStateOf(true) }
+        var controls by remember { mutableStateOf(true) }
+        LaunchedEffect(uri) {
+            var temp: File? = null
+            try {
+                ready = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val dir = File(cacheDir, "preview").apply { mkdirs() }
+                    dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86400000L }?.forEach { it.delete() }
+                    val input = requireNotNull(contentResolver.openInputStream(uri)).buffered()
+                    input.use {
+                        input.mark(4)
+                        val comic = input.read() == 80 && input.read() == 75
+                        input.reset()
+                        val file = File.createTempFile("preview", if (comic) ".cbz" else ".img", dir)
+                        temp = file
+                        file.outputStream().use { out ->
+                            val buffer = ByteArray(65536)
+                            var bytes = 0L
+                            while (true) {
+                                kotlinx.coroutines.yield()
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                bytes += n
+                                require(bytes <= if (comic) 536870912L else 67108864L)
+                                out.write(buffer, 0, n)
+                            }
+                        }
+                        if (comic) java.util.zip.ZipFile(file).use { zip ->
+                            require(zip.size() in 1..4000)
+                            var total = 0L
+                            for (entry in zip.entries()) {
+                                require(entry.size in 0..67108864L)
+                                total += entry.size
+                                require(total <= 1073741824L)
+                            }
+                            require(ComicPages.pages(zip).isNotEmpty())
+                        } else {
+                            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+                            require(bounds.outMimeType in listOf("image/jpeg", "image/png", "image/gif", "image/webp"))
+                            require(bounds.outWidth.toLong() * bounds.outHeight in 1..100000000L)
+                        }
+                        file
+                    }
+                }
+                kotlinx.coroutines.awaitCancellation()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { failed = true }
+            finally { temp?.delete() }
+        }
+        val file = ready
+        when {
+            failed -> Text("File tidak didukung, terlalu besar, atau tidak dapat dibaca.")
+            file == null -> CircularProgressIndicator()
+            file.extension == "cbz" -> CbzReader(file, null, null, vertical, { vertical = it },
+                controlsVisible = controls, onToggleControls = { controls = !controls })
+            else -> ZoomImage(file)
         }
     }
 }
