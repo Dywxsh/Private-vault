@@ -47,7 +47,10 @@ import java.util.Locale
  * Pekerjaan panjang (backup/pulihkan) dijalankan di scope tingkat aplikasi, bukan di layar,
  * sehingga tidak ikut batal saat layar berganti atau aplikasi terkunci otomatis.
  */
-object Ops {
+class TransferOps {
+    var pendingOriginals by mutableStateOf<List<Uri>>(emptyList())
+    var completed by mutableIntStateOf(0)
+        private set
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
 
@@ -64,10 +67,11 @@ object Ops {
     fun hideProgress() { progressVisible = false }
     fun showProgress() { progressVisible = true }
 
-    fun start(title: String, onDone: () -> Unit = {}, block: suspend (report: (Float, String) -> Unit) -> String) {
-        if (running) return
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun start(title: String, onDone: () -> Unit = {}, cleanup: () -> Unit = {}, block: suspend (report: (Float, String) -> Unit) -> String) {
+        if (running) { cleanup(); showProgress(); return }
         this.title = title; progress = 0f; detail = ""; result = null; progressVisible = true
-        job = scope.launch {
+        job = scope.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
             val message = try {
                 block { p, d -> progress = p.coerceIn(0f, 1f); detail = d }
             } catch (e: CancellationException) {
@@ -75,8 +79,10 @@ object Ops {
             } catch (e: Exception) {
                 "Gagal: ${e.message ?: e.javaClass.simpleName}"
             }
-            withContext(NonCancellable) {
-                Ops.title = null
+            runCatching { cleanup() }
+            withContext(NonCancellable + Dispatchers.Main.immediate) {
+                this@TransferOps.title = null
+                completed++
                 result = message
                 onDone()
             }
@@ -84,6 +90,28 @@ object Ops {
     }
 
     fun cancel() { job?.cancel() }
+}
+
+val Ops = TransferOps()
+val PreviewOps = TransferOps()
+internal var allowCapture by mutableStateOf(false)
+
+internal fun importInto(repo: VaultRepository, folder: java.io.File, uris: List<Uri>) {
+    if (uris.isEmpty()) return
+    val move = repo.moveOriginals
+    Ops.start("Mengimpor file") { report ->
+        val job = currentCoroutineContext()[Job]
+        val r = repo.import(folder, uris, move, shouldContinue = { job?.isActive == true }) { done, total, name ->
+            report(done.toFloat() / total.coerceAtLeast(1), "$done dari $total · $name")
+        }
+        if (r.undeleted.isNotEmpty()) Ops.pendingOriginals = r.undeleted
+        buildList {
+            add("${r.imported} file diamankan")
+            if (r.originalsDeleted > 0) add("${r.originalsDeleted} file asli dihapus dari perangkat")
+            if (r.skipped > 0) add("${r.skipped} dilewati (format tidak didukung atau gagal dibaca)")
+            if (r.cancelled) add("Impor dibatalkan. File yang belum diproses tetap di perangkat.")
+        }.joinToString("\n")
+    }
 }
 
 /**
@@ -132,45 +160,55 @@ fun rememberExportUi(repo: VaultRepository, onChanged: () -> Unit = {}, onStarte
         )
     }
     return remember {
-        { files: List<VaultFile> -> if (files.isNotEmpty() && !Ops.running) pending = files.toList() }
+        { files: List<VaultFile> -> if (Ops.running) Ops.showProgress() else if (files.isNotEmpty()) pending = files.toList() }
     }
 }
 
 /** Dialog progres + hasil untuk pekerjaan di [Ops]. Dipasang sekali di level atas aplikasi. */
 @Composable
-fun OpsHost() {
-    val title = Ops.title
-    val result = Ops.result
+fun OpsHost(ops: TransferOps = Ops) {
+    if (ops === Ops) {
+        val remove = rememberOriginalsRemover()
+        LaunchedEffect(ops.pendingOriginals, ops.running) {
+            if (!ops.running && ops.pendingOriginals.isNotEmpty()) {
+                val uris = ops.pendingOriginals
+                ops.pendingOriginals = emptyList()
+                remove(uris)
+            }
+        }
+    }
+    val title = ops.title
+    val result = ops.result
     val view = LocalView.current
     DisposableEffect(title != null) {
         view.keepScreenOn = title != null // jaga layar tetap menyala selama backup/pemulihan
         onDispose { view.keepScreenOn = false }
     }
-    if (title != null && Ops.progressVisible) {
+    if (title != null && ops.progressVisible) {
         VaultDialog(onDismissRequest = {}, title = {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(tr(title), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-                IconButton(onClick = { Ops.hideProgress() }) { Icon(Icons.Default.Close, "Sembunyikan") }
+                IconButton(onClick = { ops.hideProgress() }) { Icon(Icons.Default.Close, "Sembunyikan") }
             }
         },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LinearProgressIndicator(progress = { Ops.progress }, modifier = Modifier.fillMaxWidth(), color = Accent)
-                    Text("${(Ops.progress * 100).toInt()}% · ${Ops.detail}", color = Muted, fontSize = 13.sp, maxLines = 2)
+                    LinearProgressIndicator(progress = { ops.progress }, modifier = Modifier.fillMaxWidth(), color = Accent)
+                    Text("${(ops.progress * 100).toInt()}% · ${ops.detail}", color = Muted, fontSize = 13.sp, maxLines = 2)
                     Text(tr("Jangan tutup aplikasi sampai selesai."), color = Muted, fontSize = 12.sp)
                 }
             },
             confirmButton = {
-                Button(onClick = { Ops.hideProgress() }, modifier = Modifier.fillMaxWidth(),
+                Button(onClick = { ops.hideProgress() }, modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = 8.dp)) { Text(tr("Sembunyikan"), maxLines = 1) }
             },
-            dismissButton = { CancelButton("Batalkan") { Ops.cancel() } })
+            dismissButton = { CancelButton("Batalkan") { ops.cancel() } })
     } else if (title != null) {
-        ProgressChip("$title · ${Ops.detail}", Ops.progress) { Ops.showProgress() }
+        ProgressChip("$title · ${ops.detail}", ops.progress) { ops.showProgress() }
     } else if (result != null) {
-        VaultDialog(onDismissRequest = { Ops.result = null }, title = { Text(tr("Selesai")) }, text = { Text(result, color = MaterialTheme.colorScheme.onSurface) },
+        VaultDialog(onDismissRequest = { ops.result = null }, title = { Text(tr("Selesai")) }, text = { Text(result, color = MaterialTheme.colorScheme.onSurface) },
             confirmButton = {
-                ConfirmButton("OK") { Ops.result = null }
+                ConfirmButton("OK") { ops.result = null }
             })
     }
 }
