@@ -22,19 +22,26 @@
 | Menu | Yang bisa kamu lakukan |
 | --- | --- |
 | **Beranda** | Cari file, tag, atau nama folder. Ketuk ikon palet di kartu untuk memilih warna tulisan. |
+| **Nama serupa** | Di pencarian Beranda, aktifkan **Nama serupa** tanpa kata kunci untuk melihat semua kelompok. Misalnya, `foto.jpg`, `foto_1.jpg` dan `foto (2).jpg` dikelompokkan menurut nama dan ekstensi. Periksa folder asal dan isi sebelum menghapus file. |
 | **Folder saya** | Ketuk **Lihat semua**. Geser sedikit ke kiri untuk mengganti nama atau menghapus folder. Tekan lama untuk memilih beberapa folder. |
 | **Utama & Favorit** | Tekan lama file untuk mulai memilih. Ketuk **Pilih semua** lagi untuk mengosongkan pilihan sambil tetap dalam mode seleksi. |
 | **Kelola tag** | Pilih beberapa foto sekaligus, lalu tambahkan tag seperti `pantai`. Pencarian memakai tag yang kamu berikan tanpa menganalisis gambar. |
-| **Pembaca CBZ** | Pilih **Geser** atau **Gulir**, gunakan penggeser halaman di atas, lalu ketuk ikon unduh untuk menyimpan satu atau semua halaman. |
+| **Pembaca CBZ** | Pilih **Geser** atau **Gulir**, gunakan penggeser halaman di bawah, lalu ketuk ikon unduh untuk menyimpan satu atau semua halaman. |
 | **Sampah** | Pulihkan file yang masih diperlukan sebelum membuat cadangan. |
 | **Pengaturan** | Kelola PIN, biometrik, berbagi, cadangan, bahasa, dan pembaruan. Tersedia bahasa Indonesia, Inggris, Spanyol, Jerman, Mandarin, dan Jepang. |
+
+**Pengaturan → Keamanan** menyediakan sakelar tangkapan dan rekaman layar yang awalnya mati. Jika diaktifkan, isi brankas yang terbuka dapat terekam. Layar kunci tetap dilindungi.
 
 ### Membuka dan mengeluarkan file
 
 - **Pratinjau dari luar** — Pilih **Buka dengan** atau **Bagikan → Dhika App** untuk melihat JPG, JPEG, PNG, WebP, GIF, atau CBZ. Pratinjau tidak meminta PIN dan hanya menampilkan file yang dibagikan. Tangkapan dan rekaman layar diizinkan di sini.
 - **Ekspor dari brankas** — Pilih **Keluarkan file → Salin** untuk mempertahankan file di brankas. Pilih **Pindahkan** untuk menghapus file dari brankas setelah ekspor berhasil. Hasil ekspor di `Downloads/Dhika App` dan halaman CBZ yang disimpan bisa dibuka di luar brankas.
 
+Ketuk **Sembunyikan** selama impor, ekspor, atau penyimpanan halaman CBZ untuk berpindah menu. Ketuk indikator progres untuk membuka kembali rinciannya. Biarkan aplikasi tetap berjalan sampai selesai.
+
 ## Berbagi file
+
+Di **Pengaturan**, pilih bagian **Berbagi file** tepat di atas **Tentang**.
 
 | Jalur | Pengirim | Penerima |
 | --- | --- | --- |
