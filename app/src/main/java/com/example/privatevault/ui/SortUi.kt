@@ -28,7 +28,7 @@ enum class SortField(val label: String, val icon: ImageVector, val ascLabel: Str
 
 data class SortSpec(val field: SortField = SortField.DATE, val ascending: Boolean = false) {
     fun encode(): String = field.name + ":" + (if (ascending) "asc" else "desc")
-    fun summary(): String = field.label + (if (ascending) " ↑" else " ↓")
+    fun summary(): String = tr(field.label) + (if (ascending) " ↑" else " ↓")
 
     companion object {
         fun decode(s: String?): SortSpec {
@@ -78,7 +78,7 @@ fun SortSheet(current: SortSpec, onChange: (SortSpec) -> Unit, onDismiss: () -> 
                     ) {
                         Icon(info.second, null, tint = if (active) MaterialTheme.colorScheme.onPrimary else Muted, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(info.first, color = if (active) MaterialTheme.colorScheme.onPrimary else Muted, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+                        Text(tr(info.first), color = if (active) MaterialTheme.colorScheme.onPrimary else Muted, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
                     }
                 }
             }
@@ -94,8 +94,8 @@ fun SortSheet(current: SortSpec, onChange: (SortSpec) -> Unit, onDismiss: () -> 
                 ) {
                     Icon(field.icon, null, tint = if (active) Accent else Muted)
                     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                        Text(field.label, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
-                        Text(if (current.ascending) field.ascLabel else field.descLabel, color = Muted, fontSize = 12.sp)
+                        Text(tr(field.label), fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                        Text(tr(if (current.ascending) field.ascLabel else field.descLabel), color = Muted, fontSize = 12.sp)
                     }
                     if (active) Icon(Icons.Default.CheckCircle, null, tint = Accent)
                 }
