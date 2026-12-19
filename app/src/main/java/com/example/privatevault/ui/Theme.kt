@@ -124,12 +124,20 @@ internal fun LanguagePicker(onCancel: (() -> Unit)? = null, done: () -> Unit) {
                         }
                     }
                 }
-                Button(onClick = {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp)).background(glassBrush)
+                    .border(1.dp, Line, RoundedCornerShape(28.dp)).padding(7.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(languages.getValue(selected).first, Modifier.padding(horizontal = 10.dp), fontSize = 20.sp)
+                    Text(languages.getValue(selected).second, Modifier.weight(1f), maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+                    Button(onClick = {
                     ctx.getSharedPreferences("appearance", 0).edit().putString("language", selected).apply()
                     uiLanguage = selected
                     done()
-                }, modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp).heightIn(min = 50.dp)) {
+                }, shape = RoundedCornerShape(22.dp), modifier = Modifier.heightIn(min = 46.dp)) {
                     Text(tr(if (onCancel == null) "Lanjutkan" else "Simpan", selected), fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
