@@ -1,6 +1,8 @@
 @file:Suppress("MissingPermission", "DEPRECATION")
 package com.example.privatevault.ui
 
+import com.example.privatevault.BuildConfig
+
 import android.bluetooth.*
 import android.content.*
 import android.content.pm.PackageManager
@@ -372,6 +374,7 @@ private fun PairingStep(number: Int, label: String, complete: Boolean) {
 
 @Composable
 internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit, restore: () -> Unit) {
+    if (BuildConfig.IS_EXPERIMENTAL) return
     var mode by remember { mutableStateOf<String?>(null) }
     QuickTransfer(repo, restore)
     TransferCard("Bluetooth", "Beta", Icons.Default.Bluetooth,
