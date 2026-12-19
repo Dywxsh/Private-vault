@@ -539,6 +539,8 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
     val exportFiles = rememberExportUi(repo, onChanged)
     var target by remember { mutableStateOf<File?>(null) }
     val selectedFiles = remember { mutableStateListOf<VaultFile>() }
+    var batchRename by remember { mutableStateOf(false) }
+    var batchName by remember { mutableStateOf("") }
     var allFolders by remember { mutableStateOf(false) }
     var tagHome by remember { mutableStateOf(false) }
     if (tagHome) TagEditor(repo, selectedFiles, { tagHome = false }) { tagHome = false; selectedFiles.clear(); onChanged() }
@@ -573,6 +575,7 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
         topBar = { if (selectedFiles.isEmpty()) HomeGreeting(onTrash) else TopAppBar(title = { Text("${selectedFiles.size} ${tr("dipilih")}") },
             navigationIcon = { IconButton(onClick = { selectedFiles.clear() }) { Icon(Icons.Default.Close, "Batal pilih") } },
             actions = {
+                IconButton(onClick = { batchName = ""; batchRename = true }) { Icon(Icons.Default.Edit, "Ganti nama serentak") }
                 IconButton(onClick = { tagHome = true }) { Icon(Icons.Default.Label, tr("Kelola tag")) }
                 IconButton(onClick = { val chosen = selectedFiles.toList(); selectedFiles.clear(); exportFiles(chosen) }) { Icon(Icons.Default.FileDownload, tr("Keluarkan file")) }
                 IconButton(onClick = { selectedFiles.forEach { repo.setFav(it, true) }; selectedFiles.clear(); onChanged() }) { Icon(Icons.Default.Favorite, tr("Favorit")) }
@@ -711,6 +714,36 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
                 }
             }
         })
+    if (batchRename) VaultDialog(
+        onDismissRequest = { batchRename = false },
+        title = { Text("Ganti nama beberapa file") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = batchName,
+                    onValueChange = { batchName = it },
+                    label = { Text("Nama dasar") },
+                    placeholder = { Text("Contoh: liburan") },
+                    singleLine = true
+                )
+                Text("Nomor mengikuti urutan pemilihan. Ekstensi asli tiap file tetap dipertahankan.", color = Muted, fontSize = 12.sp)
+            }
+        },
+        confirmButton = { ConfirmButton(tr("Simpan")) {
+            val requested = batchName.trim()
+            if (requested.isNotBlank()) {
+                val chosenFiles = selectedFiles.toList()
+                batchRename = false
+                scope.launch {
+                    val renamed = withContext(Dispatchers.IO) { repo.renameFiles(chosenFiles, requested) }
+                    selectedFiles.clear()
+                    onChanged()
+                    android.widget.Toast.makeText(ctx, "$renamed dari " + chosenFiles.size + " file berhasil diganti namanya", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        } },
+        dismissButton = { CancelButton(tr("Batal")) { batchRename = false } }
+    )
     if (newDialog) NameDialog(tr("Folder Baru"), "") { n -> newDialog = false; if (n != null) { if (repo.createFolder(n)) onChanged() else android.widget.Toast.makeText(ctx, "Nama folder tidak valid atau sudah ada", android.widget.Toast.LENGTH_SHORT).show() } }
     actionFile?.let { file ->
         VaultDialog(
