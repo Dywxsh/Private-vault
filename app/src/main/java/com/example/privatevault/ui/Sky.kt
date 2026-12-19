@@ -96,26 +96,26 @@ internal fun PeekingSanta() {
     // The mittens extend below the measured edge and sit above the PIN card.
     androidx.compose.foundation.Canvas(Modifier.width(174.dp).height(108.dp).zIndex(1f)) {
         if (art == null) return@Canvas
-        val k = size.width / 736f
-        withTransform({ translate(0f, size.height - 565f * k); scale(k, k, Offset.Zero) }) {
+        val k = size.width / 1086f
+        withTransform({ translate(0f, size.height - 847f * k); scale(k, k, Offset.Zero) }) {
             val outline = Path().apply {
-                moveTo(55f,565f)
-                cubicTo(74f,525f,115f,499f,161f,505f)
-                cubicTo(126f,456f,130f,388f,184f,345f)
-                cubicTo(155f,325f,141f,309f,142f,284f)
-                cubicTo(143f,266f,155f,251f,171f,249f)
-                cubicTo(173f,219f,192f,220f,209f,239f)
-                cubicTo(229f,236f,243f,250f,259f,257f)
-                cubicTo(305f,222f,332f,157f,399f,169f)
-                cubicTo(515f,184f,587f,316f,607f,403f)
-                cubicTo(690f,395f,722f,506f,631f,526f)
-                lineTo(673f,565f); lineTo(653f,565f)
-                cubicTo(651f,636f,534f,641f,528f,565f)
-                lineTo(198f,565f)
-                cubicTo(191f,639f,85f,635f,81f,565f)
+                moveTo(69f,847f)
+                cubicTo(87f,785f,147f,744f,197f,751f)
+                cubicTo(172f,703f,191f,616f,232f,551f)
+                lineTo(264f,507f)
+                cubicTo(160f,461f,217f,390f,303f,414f)
+                cubicTo(250f,325f,309f,332f,369f,373f)
+                cubicTo(419f,269f,483f,220f,579f,240f)
+                cubicTo(722f,267f,838f,436f,894f,600f)
+                cubicTo(1011f,550f,1058f,723f,923f,764f)
+                cubicTo(966f,779f,986f,813f,1004f,847f)
+                lineTo(941f,847f)
+                cubicTo(929f,937f,797f,957f,785f,847f)
+                lineTo(301f,847f)
+                cubicTo(282f,948f,142f,941f,118f,847f)
                 close()
             }
-            clipPath(outline) { drawImage(art, dstOffset = IntOffset.Zero, dstSize = IntSize(736,981)) }
+            clipPath(outline) { drawImage(art, dstOffset = IntOffset.Zero, dstSize = IntSize(1086,1448)) }
         }
     }
 }
