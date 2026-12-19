@@ -172,9 +172,18 @@ jobs:
           release=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" |
             jq -sc --arg tag "$GITHUB_REF_NAME" '[.[][] | select(.tag_name == $tag)] | first // empty')
           if [[ -z "$release" ]]; then
+            notes="Dhika App v$VERSION_NAME"
+            if [[ "$VERSION_NAME" == "1.5.0" ]]; then
+              notes=$(printf '%s\n' "Dhika App v1.5.0" \
+                "- Cari dan kelola tag untuk banyak file sekaligus." \
+                "- Lihat semua folder dan geser untuk mengedit atau menghapus." \
+                "- Buka gambar dan CBZ dari aplikasi lain dalam pratinjau terpisah." \
+                "- Pantau progres impor, ekspor, dan pemulihan backup." \
+                "- Unduh dan verifikasi pembaruan di dalam aplikasi.")
+            fi
             gh release create "$GITHUB_REF_NAME" "$apk" "$apk.sha256" \
               --repo "$GITHUB_REPOSITORY" --verify-tag --title "Private Vault v$VERSION_NAME" \
-              --notes "$(printf 'Pembaruan Private Vault.\n\nversionCode: %s\n' "$VERSION_CODE")"
+              --generate-notes --notes "$(printf '%s\n\nversionCode: %s\n' "$notes" "$VERSION_CODE")"
             exit 0
           fi
 
