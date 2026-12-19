@@ -2,6 +2,8 @@
 
 package com.example.privatevault.ui
 
+import com.example.privatevault.BuildConfig
+
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -98,7 +100,7 @@ fun LockScreen(pm: PinManager, onUnlocked: () -> Unit) {
         val p = BiometricPrompt(a, ContextCompat.getMainExecutor(a), object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) = onUnlocked()
         })
-        p.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Buka Dhika App").setNegativeButtonText("Gunakan PIN").build())
+        p.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Buka ${BuildConfig.APP_BRAND}").setNegativeButtonText("Gunakan PIN").build())
     }
     LaunchedEffect(Unit) { if (!setup && pm.biometric && canBio) bio() }
 
@@ -147,7 +149,7 @@ fun LockScreen(pm: PinManager, onUnlocked: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Image(painterResource(R.drawable.vault_mark), "Dhika Vault", Modifier.size(54.dp))
+                    Image(painterResource(R.drawable.vault_mark), BuildConfig.APP_BRAND, Modifier.size(54.dp))
                     Spacer(Modifier.height(14.dp))
                     androidx.compose.animation.AnimatedContent(
                         targetState = title,
@@ -821,6 +823,8 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
     var editingTags by remember { mutableStateOf(false) }
     if (editingTags) TagEditor(repo, sel, { editingTags = false }) { editingTags = false; sel.clear(); onChanged() }
     var selMenu by remember { mutableStateOf(false) }
+    var batchRename by remember { mutableStateOf(false) }
+    var batchName by remember { mutableStateOf("") }
     var sortSpec by remember(tabKey) { mutableStateOf(SortSpec.decode(repo.sortSpecFor(tabKey))) }
     // Menu "Gambar" kini menampilkan semua jenis media (foto, video, komik) lewat tab, bukan hanya foto.
     val loaded by produceState<List<VaultFile>?>(catalog.lists[tabKey], catalog, tabKey) {
@@ -942,6 +946,8 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
                     Box {
                         FilledTonalIconButton(enabled = sel.isNotEmpty(), onClick = { selMenu = true }) { Icon(Icons.Default.MoreVert, "Tindakan lain") }
                         GlassActions(selMenu, { selMenu = false }) {
+                            DropdownMenuItem(text = { Text("Ganti nama serentak") }, leadingIcon = { Icon(Icons.Default.Edit, null) },
+                                onClick = { selMenu = false; batchName = ""; batchRename = true })
                             DropdownMenuItem(text = { Text(tr("Kelola tag")) }, leadingIcon = { Icon(Icons.Default.Label, null) },
                                 onClick = { selMenu = false; editingTags = true })
                             DropdownMenuItem(text = { Text(tr("Pindahkan ke folder")) }, leadingIcon = { Icon(Icons.Default.DriveFileMove, null) },
@@ -1029,6 +1035,36 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
             }
         }
     }
+    if (batchRename) VaultDialog(
+        onDismissRequest = { batchRename = false },
+        title = { Text("Ganti nama beberapa file") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = batchName,
+                    onValueChange = { batchName = it },
+                    label = { Text("Nama dasar") },
+                    placeholder = { Text("Contoh: liburan") },
+                    singleLine = true
+                )
+                Text("Urutan mengikuti urutan file dipilih: liburan(1), liburan(2), liburan(3). Ekstensi asli setiap file tetap dipertahankan.", color = Muted, fontSize = 12.sp)
+            }
+        },
+        confirmButton = { ConfirmButton(tr("Simpan")) {
+            val requested = batchName.trim()
+            if (requested.isNotBlank()) {
+                val chosen = sel.toList()
+                batchRename = false
+                scope.launch {
+                    val renamed = withContext(Dispatchers.IO) { repo.renameFiles(chosen, requested) }
+                    sel.clear()
+                    onChanged()
+                    android.widget.Toast.makeText(ctx, "$renamed dari \${chosen.size} file berhasil diganti namanya", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        } },
+        dismissButton = { CancelButton(tr("Batal")) { batchRename = false } }
+    )
     if (confirmDelete) VaultDialog(onDismissRequest = { confirmDelete = false }, icon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) }, title = { Text(tr("Konfirmasi Hapus")) }, text = { Text("${sel.size} file akan dipindahkan ke Sampah selama 30 hari.") }, confirmButton = { ConfirmButton(tr("Ya, hapus"), destructive = true) { val selected = sel.toList(); sel.clear(); confirmDelete = false; scope.launch { withContext(Dispatchers.IO) { selected.forEach(repo::delete) }; onChanged() } } }, dismissButton = { CancelButton(tr("Tidak")) { confirmDelete = false } })
     if (rename && folder != null) NameDialog(tr("Ubah Nama"), folder.name) { n -> rename = false; if (n != null) { if (repo.renameFolder(folder, n)) { onChanged(); onBack() } else android.widget.Toast.makeText(ctx, "Nama folder tidak valid atau sudah ada", android.widget.Toast.LENGTH_SHORT).show() } }
     if (moveDlg) VaultDialog({ moveDlg = false }, title = { Text(tr("Pindahkan ke")) }, confirmButton = {},
@@ -1226,17 +1262,21 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
                 caption = { PendingFiles(repo, received) }, action = backup.startBackup)
             SettingCard(tr("Pulihkan Backup"), Icons.Default.Restore,
                 action = backup.startRestore)
-            Text(tr("Berbagi file"), color = Muted, fontWeight = FontWeight.SemiBold)
-            NearbySharePanel(repo, { received++; onChanged() }, backup.startRestore)
+            if (!BuildConfig.IS_EXPERIMENTAL) {
+                Text(tr("Berbagi file"), color = Muted, fontWeight = FontWeight.SemiBold)
+                NearbySharePanel(repo, { received++; onChanged() }, backup.startRestore)
+            }
             Text(tr("Tentang"), color = Muted, fontWeight = FontWeight.SemiBold)
             LanguageSetting()
             val versionName = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "-"
-            SettingCard(tr("Periksa Pembaruan"), Icons.Default.SystemUpdate,
-                action = if (checkingUpdates) null else onCheckUpdates, trailing = {
-                    if (checkingUpdates) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    else Text("v$versionName", color = Muted, fontSize = 12.sp)
-                })
-            SupportLinks()
+            if (!BuildConfig.IS_EXPERIMENTAL) {
+                SettingCard(tr("Periksa Pembaruan"), Icons.Default.SystemUpdate,
+                    action = if (checkingUpdates) null else onCheckUpdates, trailing = {
+                        if (checkingUpdates) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        else Text("v$versionName", color = Muted, fontSize = 12.sp)
+                    })
+                SupportLinks()
+            }
         }
     }
     if (pinDlg) {
