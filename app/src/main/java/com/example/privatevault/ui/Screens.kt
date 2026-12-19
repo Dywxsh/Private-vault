@@ -531,7 +531,7 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
     var filterName by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val visibleMedia = if (filterName == null) all else home?.byType?.get(MediaType.valueOf(filterName!!)).orEmpty()
     val cols = (LocalConfiguration.current.screenWidthDp / 115).coerceIn(3, 8)
-    val shown = remember(visibleMedia, cols) { visibleMedia.take(cols * 4).chunked(cols) }
+    val shown = remember(visibleMedia, cols) { visibleMedia.chunked(cols) }
     var chooseDest by remember { mutableStateOf(false) }
     var newDialog by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
