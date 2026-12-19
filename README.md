@@ -19,7 +19,7 @@
 
 ## Build eksperimental Avault
 
-Branch eksperimental ini menghasilkan APK debug dengan application ID `com.dhika.app.experimental`, nama aplikasi **Avault**, dan penyimpanan lokal yang terpisah dari rilis utama. Artefak Actions bernama **Avault-experimental-debug-apk**. APK debug ini tidak dapat dipasang sebagai pembaruan di atas APK rilis utama.
+Branch eksperimental ini menghasilkan APK debug dengan application ID `com.avault.experimental`, nama aplikasi **Avault**, dan penyimpanan lokal yang terpisah dari rilis utama. Artefak Actions bernama **Avault-experimental-debug-apk**. APK debug ini tidak dapat dipasang sebagai pembaruan di atas APK rilis utama.
 
 ## Panduan menu
 
