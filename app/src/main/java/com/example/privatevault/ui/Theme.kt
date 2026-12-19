@@ -12,7 +12,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -68,7 +67,7 @@ internal fun loadLanguage(ctx: android.content.Context) {
 @Composable
 internal fun LanguageSetting() {
     var open by remember { mutableStateOf(false) }
-    SettingCard(tr("Bahasa"), Icons.Default.Language, "Ubah bahasa tampilan tanpa mengubah nama file atau folder.",
+    SettingCard(tr("Bahasa"), Icons.Default.Language,
         action = { open = true }, trailing = {
             Text(languages.getValue(uiLanguage).second, color = Muted, fontSize = 12.sp)
         })
@@ -78,84 +77,78 @@ internal fun LanguageSetting() {
     ) { LanguagePicker(onCancel = { open = false }, done = { open = false }) }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LanguagePicker(onCancel: (() -> Unit)? = null, done: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var selected by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(uiLanguage) }
-    Surface(Modifier.fillMaxSize(), color = Bg) {
-        BoxWithConstraints(Modifier.safeDrawingPadding(), contentAlignment = Alignment.Center) {
-            val compact = maxHeight < 520.dp
-            Column(Modifier.widthIn(max = 520.dp).fillMaxSize()) {
-                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF112F50), Color(0xFF006D96))))) {
-                    Column(Modifier.fillMaxWidth().padding(vertical = if (compact) 8.dp else 26.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (!compact) {
-                            Image(painterResource(com.example.privatevault.R.drawable.dhika_holiday), null,
-                                Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)))
-                            Text("Dhika App", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 24.sp,
-                                modifier = Modifier.padding(vertical = 6.dp))
-                        }
-                        Text(tr("Pilih bahasa", selected), color = Color.White, fontSize = 16.sp,
-                            modifier = Modifier.padding(horizontal = 48.dp, vertical = 4.dp))
-                    }
-                    if (onCancel != null) IconButton(onCancel) {
-                        Icon(Icons.Default.ArrowBack, tr("Kembali"), tint = Color.White)
+    val firstRun = onCancel == null
+    Surface(Modifier.fillMaxSize(), color = Bg, contentColor = MaterialTheme.colorScheme.onBackground) {
+        Column(Modifier.safeDrawingPadding().widthIn(max = 520.dp).fillMaxSize()) {
+            if (onCancel != null) {
+                TopAppBar(
+                    title = { Text(tr("Pilih bahasa", selected)) },
+                    navigationIcon = {
+                        IconButton(onClick = onCancel) { Icon(Icons.Default.ArrowBack, tr("Kembali")) }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                    windowInsets = WindowInsets(0, 0, 0, 0)
+                )
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (firstRun) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Image(painterResource(com.example.privatevault.R.drawable.dhika_holiday), null,
+                            Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)))
+                        Text(tr("Selamat datang", selected), style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        Text(tr("Pilih bahasa", selected), color = Muted, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(18.dp).selectableGroup(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     languages.forEach { (code, option) ->
                         val active = selected == code
                         val shape = RoundedCornerShape(18.dp)
                         Row(Modifier.fillMaxWidth().clip(shape).background(if (active) Card2 else Card)
-                            .border(if (active) 2.dp else 1.dp, if (active) Accent else Line.copy(.54f), shape)
+                            .border(if (active) 1.5.dp else 1.dp, if (active) Accent else Line.copy(.5f), shape)
                             .selectable(active, role = Role.RadioButton) { selected = code }
-                            .padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(option.first, fontSize = 21.sp)
-                            Text(option.second, Modifier.weight(1f).padding(horizontal = 14.dp),
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                            .heightIn(min = 66.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(36.dp).background(Accent.copy(.11f), RoundedCornerShape(12.dp)), Alignment.Center) {
+                                Text(option.first, fontSize = 20.sp)
+                            }
+                            Text(option.second, Modifier.weight(1f).padding(horizontal = 10.dp),
+                                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             RadioButton(selected = active, onClick = null)
                         }
                     }
                 }
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth()
-                    .clip(RoundedCornerShape(28.dp)).background(glassBrush)
-                    .border(1.dp, Line, RoundedCornerShape(28.dp)).padding(7.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(languages.getValue(selected).first, Modifier.padding(horizontal = 10.dp), fontSize = 20.sp)
-                    Text(languages.getValue(selected).second, Modifier.weight(1f), maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
-                    Button(onClick = {
-                    ctx.getSharedPreferences("appearance", 0).edit().putString("language", selected).apply()
-                    uiLanguage = selected
-                    done()
-                }, shape = RoundedCornerShape(22.dp), modifier = Modifier.heightIn(min = 46.dp)) {
-                    Text(tr(if (onCancel == null) "Lanjutkan" else "Simpan", selected), fontWeight = FontWeight.Bold)
-                    }
-                }
+            }
+            Button(onClick = {
+                ctx.getSharedPreferences("appearance", 0).edit().putString("language", selected).apply()
+                uiLanguage = selected
+                done()
+            }, shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 52.dp)) {
+                Text(tr(if (firstRun) "Lanjutkan" else "Simpan", selected), fontWeight = FontWeight.Bold)
             }
         }
     }
 }
 
 private val translations = mapOf(
+    "Selamat datang" to listOf("Welcome", "Te damos la bienvenida", "Willkommen", "欢迎", "ようこそ"),
     "File belum dicadangkan" to listOf("Files to back up", "Sin copia", "Noch zu sichern", "待备份文件", "未バックアップ"),
     "Backup penuh" to listOf("Full backup", "Copia completa", "Vollsicherung", "完整备份", "完全バックアップ"),
     "Belum ada catatan backup penuh." to listOf("No full backup recorded.", "Sin copia completa registrada.", "Noch keine Vollsicherung erfasst.", "暂无完整备份记录。", "完全バックアップの記録はありません。"),
     "Tidak ada file yang perlu dicadangkan." to listOf("No files need backing up.", "No hay archivos pendientes.", "Keine Dateien ausstehend.", "没有待备份的文件。", "未バックアップのファイルはありません。"),
     "Pilih file" to listOf("Choose file", "Elegir archivo", "Datei wählen", "选择文件", "ファイルを選択"),
     "Izinkan tangkapan dan rekaman layar" to listOf("Allow screenshots and recording", "Permitir capturas y grabación", "Screenshots und Aufnahmen erlauben", "允许截屏和录屏", "スクリーンショットと録画を許可"),
-    "Gunakan warna yang lebih redup saat membaca dalam gelap." to listOf("Use dimmer colors in low light.", "Usa colores suaves con poca luz.", "Gedämpfte Farben bei wenig Licht.", "在弱光下使用深色界面。", "暗い場所で画面の色を抑えます。"),
     "Saat aktif, isi brankas yang terbuka bisa terlihat dalam rekaman dan pratinjau aplikasi terbaru." to listOf("An unlocked vault can appear in recordings and recent apps.", "La bóveda abierta puede verse en grabaciones y aplicaciones recientes.", "Der offene Tresor kann in Aufnahmen und der App-Übersicht sichtbar sein.", "开启后，录屏和最近任务可显示已解锁的内容。", "録画や最近使ったアプリに保管庫の内容が表示されます。"),
-    "Masukkan PIN lama lalu pilih empat angka baru. PIN berbeda dari password backup." to listOf("Enter your old PIN and choose four new digits. The backup password is separate.", "Introduce tu PIN anterior y elige cuatro dígitos nuevos. La contraseña de copia es independiente.", "Alte PIN eingeben und vier neue Ziffern wählen. Das Backup-Passwort ist separat.", "输入旧 PIN 并设置四位新 PIN。备份密码是独立的。", "古い PIN を入力して新しい4桁の PIN を選びます。バックアップのパスワードとは別です。"),
-    "Buka brankas menggunakan biometrik yang terdaftar di perangkat ini. PIN tetap bisa digunakan." to listOf("Unlock with registered biometrics or your PIN.", "Usa la biometría registrada o el PIN.", "Mit registrierten biometrischen Daten oder PIN entsperren.", "使用已注册的生物识别信息或 PIN 解锁。", "登録済みの生体認証または PIN で解除できます。"),
-    "Tentukan kapan brankas kembali terkunci setelah kamu meninggalkan aplikasi." to listOf("Choose how soon the vault locks after you leave the app.", "Elige cuándo se bloquea la bóveda al salir.", "Sperrzeit nach Verlassen der App wählen.", "设置退出应用后的锁定时间。", "アプリを離れてからロックするまでの時間を選びます。"),
-    "Ubah bahasa tampilan tanpa mengubah nama file atau folder." to listOf("Change the display language without renaming files or folders.", "Cambia el idioma sin cambiar los nombres de archivos ni carpetas.", "Die Sprache ändern, ohne Dateien oder Ordner umzubenennen.", "更改显示语言不会改变文件或文件夹名称。", "表示言語を変更してもファイルやフォルダの名前は変わりません。"),
-    "Periksa versi terbaru dan ikuti petunjuk pemasangan." to listOf("Check for a new version and follow the installation steps.", "Busca la última versión y sigue los pasos de instalación.", "Nach Updates suchen und den Installationshinweisen folgen.", "检查新版本并按照提示安装。", "最新版を確認し、手順に従ってインストールします。"),
-    "Pilih file .dhikabak dan masukkan password yang digunakan saat membuatnya. File bernama sama dengan isi berbeda akan diberi nomor." to listOf("Choose a .dhikabak file and enter its password. Different files with matching names get a number.", "Elige el archivo .dhikabak e introduce su contraseña. Se numeran los archivos distintos con el mismo nombre.", ".dhikabak auswählen und Passwort eingeben. Bei gleichem Namen und unterschiedlichem Inhalt wird eine Nummer angehängt.", "选择 .dhikabak 并输入密码。内容不同的同名文件会自动编号。", ".dhikabak を選びパスワードを入力します。同名で内容が異なる場合は番号が付きます。"),
-    "Belum ada catatan backup penuh di perangkat ini. Semua file aktif dihitung sampai backup penuh pertama berhasil. Backup folder saja tidak mengubah angka ini." to listOf("All active files count until a full backup succeeds. Folder backups do not reset this count.", "Se cuentan todos los archivos hasta completar una copia completa. Las copias parciales no cambian la cifra.", "Bis zur ersten Vollsicherung zählen alle Dateien. Ordnersicherungen ändern die Anzahl nicht.", "首次完整备份成功前会统计所有活动文件。文件夹备份不会重置计数。", "完全バックアップが成功するまで全ファイルが対象です。フォルダ単位のバックアップではリセットされません。"),
-    "File baru, berpindah, atau berubah sejak backup penuh terakhir. Backup folder saja tidak mengubah angka ini. Status ini tidak memeriksa apakah arsip masih tersedia di lokasi tujuan." to listOf("New, moved or changed files since the last full backup. Folder backups do not reset this count. Archive availability is not checked.", "Archivos nuevos, movidos o modificados desde la última copia completa. Las copias parciales no reinician el contador. No se comprueba si el archivo sigue disponible.", "Neue, verschobene oder geänderte Dateien seit der letzten Vollsicherung. Teilbackups ändern die Zahl nicht. Die Verfügbarkeit des Archivs wird nicht geprüft.", "上次完整备份后新增、移动或修改的文件。文件夹备份不会重置计数。不检查备份是否仍然存在。", "前回の完全バックアップ以降に追加、移動、変更されたファイルです。部分バックアップではリセットされません。保存先の確認は行いません。"),
     "Buat ID dan aktifkan Bluetooth di kedua perangkat. Pilih Terima di perangkat tujuan lalu cocokkan ID dan kode pemasangan sebelum mengirim." to listOf("Set an ID and turn on Bluetooth on both devices. Tap Receive on the destination and confirm the ID and pairing code.", "Crea un ID y activa Bluetooth en ambos dispositivos. Pulsa Recibir y confirma el ID y el código.", "Auf beiden Geräten ID festlegen und Bluetooth aktivieren. Empfangen auswählen und ID sowie Kopplungscode prüfen.", "在两台设备上创建 ID 并开启蓝牙。在接收设备上选择接收并核对 ID 和配对码。", "両端末で ID を作り Bluetooth をオンにします。受信側で受信を選び ID とペアリングコードを確認します。"),
     "Pilih file dan buat password paket. Di menu Android, pilih Quick Share dan gunakan QR jika tersedia. Sampaikan password secara terpisah. Batas kirim 50 file dan 512 MiB." to listOf("Choose up to 50 files (512 MiB total), set a password and select Quick Share. Use QR if available. Send the password separately.", "Elige hasta 50 archivos (512 MiB), crea una contraseña y usa Quick Share con QR si está disponible. Envía la contraseña aparte.", "Bis zu 50 Dateien (512 MiB) wählen, Passwort festlegen und Quick Share öffnen. QR falls verfügbar. Passwort separat senden.", "选择最多 50 个文件（共 512 MiB），设置密码后选择 Quick Share。可用时使用二维码。请单独发送密码。", "最大50件（合計512 MiB）を選び、パスワードを設定して Quick Share を選びます。可能なら QR を使い、パスワードは別途伝えてください。"),
     "Terima paket melalui Quick Share atau pindai QR pengirim dengan kamera. Setelah selesai, pilih file .dhikabak dan masukkan password dari pengirim." to listOf("Receive with Quick Share or scan the sender’s QR code. Select the .dhikabak file and enter the sender’s password.", "Recibe con Quick Share o escanea el QR. Selecciona el archivo .dhikabak e introduce la contraseña del remitente.", "Mit Quick Share empfangen oder QR-Code scannen. .dhikabak auswählen und Passwort eingeben.", "用 Quick Share 接收或扫描发送者的二维码。选择 .dhikabak 并输入对方提供的密码。", "Quick Share で受信するか QR コードを読み取り、.dhikabak を選んでパスワードを入力します。"),
