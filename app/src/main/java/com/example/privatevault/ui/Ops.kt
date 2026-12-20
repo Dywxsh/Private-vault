@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -300,7 +301,20 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
         val pw = pendingPw; pendingPw = null
         if (uri != null && pw != null) runBackup(uri, pw)
     }
-    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) restoreUri = uri }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val displayName = runCatching {
+                app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) else null
+                }
+            }.getOrNull()
+            if (displayName?.endsWith(".dhikabak", ignoreCase = true) == true) {
+                restoreUri = uri
+            } else {
+                android.widget.Toast.makeText(app, "Pilih file backup dengan ekstensi .dhikabak.", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     if (backupDlg) PasswordDialog(if (folders == null) "Buat Backup" else "Backup folder terpilih",
         if (folders == null) "Simpan sebagai file baru di perangkat atau pilih Drive jika tersedia. Simpan password untuk pemulihan."
