@@ -492,10 +492,15 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
     pendingCrop?.let { initial ->
         CardCropDialog(initial, cardAspect, cancel = { pendingCrop = null }) { crop ->
             try {
-                refreshContext.contentResolver.takePersistableUriPermission(
-                    Uri.parse(crop.uri), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                crop.save(dashboardPrefs)
-                dashboardBackground = crop
+                val sourceUri = Uri.parse(crop.uri)
+                val extension = refreshContext.contentResolver.getType(sourceUri)?.substringAfterLast('/')?.takeIf { it.matches(Regex("[A-Za-z0-9]{2,5}")) } ?: "img"
+                val savedImage = File(refreshContext.filesDir, "home_background").apply { mkdirs() }
+                val stableFile = File(savedImage, "background_${System.currentTimeMillis()}.$extension")
+                val input = refreshContext.contentResolver.openInputStream(sourceUri) ?: throw java.io.IOException("Foto tidak dapat dibaca")
+                input.use { source -> stableFile.outputStream().use { target -> source.copyTo(target) } }
+                val stableCrop = crop.copy(uri = Uri.fromFile(stableFile).toString())
+                stableCrop.save(dashboardPrefs)
+                dashboardBackground = stableCrop
                 pendingCrop = null
             } catch (_: SecurityException) {
                 android.widget.Toast.makeText(refreshContext, "Akses foto gagal. Pilih foto lain.", android.widget.Toast.LENGTH_LONG).show()
@@ -868,8 +873,8 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
     }
     val source = loaded.orEmpty()
     val tabCounts = remember(source) { source.groupingBy { it.type }.eachCount() + (null to source.size) }
-    val tags by produceState<Map<String, String>>(emptyMap(), version) {
-        value = withContext(Dispatchers.IO) { repo.tagIndex() }
+    val tags by produceState<Map<String, String>>(emptyMap(), version, folderSearch) {
+        value = if (folderSearch.isBlank()) emptyMap() else withContext(Dispatchers.IO) { repo.tagIndex() }
     }
     val sorted by produceState<List<VaultFile>?>(null, source, tab, sortSpec, folderSearch, tags) {
         val type = tab
