@@ -52,18 +52,33 @@ jobs:
       # Pull requests, branch pushes, and blank dispatches build a test APK only.
       - name: Build debug APK
         if: ${{ env.RELEASE_TAG == '' }}
-        run: gradle :app:assembleDebug --stacktrace
+        run: gradle :app:assembleExperimentalDebug --stacktrace
 
       - name: Run debug unit tests
         if: ${{ env.RELEASE_TAG == '' }}
-        run: gradle :app:testDebugUnitTest --stacktrace
+        run: gradle :app:testExperimentalDebugUnitTest --stacktrace
+
+      - name: Verify Avault experimental APK identity
+        if: ${{ env.RELEASE_TAG == '' }}
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          apk="app/build/outputs/apk/experimental/debug/app-experimental-debug.apk"
+          "$tools/aapt" dump badging "$apk" | grep -Fq "package: name='com.avault.experimental'"
+          permissions=$("$tools/aapt" dump permissions "$apk")
+          for blocked in android.permission.REQUEST_INSTALL_PACKAGES android.permission.INTERNET android.permission.BLUETOOTH android.permission.BLUETOOTH_ADMIN android.permission.BLUETOOTH_CONNECT android.permission.BLUETOOTH_SCAN android.permission.BLUETOOTH_ADVERTISE android.permission.ACCESS_FINE_LOCATION; do
+            if [[ "$permissions" == *"$blocked"* ]]; then echo "Unexpected experimental permission: $blocked"; exit 1; fi
+          done
+          manifest=$("$tools/aapt" dump xmltree "$apk" AndroidManifest.xml)
+          if [[ "$manifest" == *"ExternalViewerActivity"* ]]; then echo "External file viewer is still exported"; exit 1; fi
+          cp "$apk" Avault-experimental-debug.apk
 
       - name: Upload debug APK
         if: ${{ env.RELEASE_TAG == '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: DhikaApp-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Avault-experimental-debug-apk
+          path: Avault-experimental-debug.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -123,9 +138,9 @@ jobs:
           test -n "$ANDROID_KEYSTORE_PASSWORD" || (echo "Missing ANDROID_KEYSTORE_PASSWORD secret" && exit 1)
           test -n "$ANDROID_KEY_ALIAS" || (echo "Missing ANDROID_KEY_ALIAS secret" && exit 1)
           test -n "$ANDROID_KEY_PASSWORD" || (echo "Missing ANDROID_KEY_PASSWORD secret" && exit 1)
-          gradle :app:assembleRelease --stacktrace
+          gradle :app:assembleStableRelease --stacktrace
           APK_NAME="PrivateVault-v${{ steps.app_version.outputs.name }}-code${{ steps.app_version.outputs.code }}.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
+          cp app/build/outputs/apk/stable/release/app-stable-release.apk "$APK_NAME"
           test -s "$APK_NAME"
 
       - name: Verify release certificate, permissions, and checksum

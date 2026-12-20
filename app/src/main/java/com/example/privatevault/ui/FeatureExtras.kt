@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import com.example.privatevault.R
+import com.example.privatevault.BuildConfig
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,8 +23,8 @@ internal fun FeatureNotes() {
     val key = remember(versionName) { "feature-notes-$versionName" }
     var show by remember { mutableStateOf(!prefs.getBoolean(key, false)) }
     val close = { prefs.edit().putBoolean(key, true).apply(); show = false }
-    if (show) VaultDialog(close, title = { Text("Yang baru di Dhika Vault") },
-        text = { Text("• Cari file dengan tag yang bisa ditambahkan sekaligus.\n• Geser folder ke kiri di Lihat semua untuk mengedit atau menghapus.\n• Buka gambar dan CBZ dari galeri tanpa membuka brankas.\n• Pantau progres impor, ekspor, dan pemulihan.\n• Unduh dan verifikasi pembaruan langsung di aplikasi.") },
+    if (show) VaultDialog(close, title = { Text("Yang baru di ${BuildConfig.APP_BRAND}") },
+        text = { Text(if (BuildConfig.IS_EXPERIMENTAL) "• Build eksperimental terpisah dari aplikasi rilis utama.\n• Pilih beberapa file lalu ganti nama secara berurutan.\n• Fitur berbagi Bluetooth, Quick Share, dan pembukaan file eksternal dinonaktifkan." else "• Cari file dengan tag yang bisa ditambahkan sekaligus.\n• Geser folder ke kiri di Lihat semua untuk mengedit atau menghapus.\n• Buka gambar dan CBZ dari galeri tanpa membuka brankas.\n• Pantau progres impor, ekspor, dan pemulihan.\n• Unduh dan verifikasi pembaruan langsung di aplikasi.") },
         confirmButton = { ConfirmButton("Mengerti", onClick = close) })
 }
 

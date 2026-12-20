@@ -1,11 +1,14 @@
 package com.example.privatevault.ui
 
+import com.example.privatevault.BuildConfig
+
 import android.app.Activity
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -128,7 +131,7 @@ fun rememberExportUi(repo: VaultRepository, onChanged: () -> Unit = {}, onStarte
             onDismissRequest = { pending = null },
             title = { Text("Ekspor ke Downloads") },
             text = { Column {
-                Text("${files.size} file akan disalin ke Downloads/Dhika App dan dapat dilihat di luar brankas.")
+                Text("${files.size} file akan disalin ke Downloads/${BuildConfig.APP_BRAND} dan dapat dilihat di luar brankas.")
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Checkbox(move, { move = it })
                     Text("Pindahkan dan hapus dari brankas setelah berhasil")
@@ -298,7 +301,20 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
         val pw = pendingPw; pendingPw = null
         if (uri != null && pw != null) runBackup(uri, pw)
     }
-    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) restoreUri = uri }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val displayName = runCatching {
+                app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) else null
+                }
+            }.getOrNull()
+            if (displayName?.endsWith(".dhikabak", ignoreCase = true) == true) {
+                restoreUri = uri
+            } else {
+                android.widget.Toast.makeText(app, "Pilih file backup dengan ekstensi .dhikabak.", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     if (backupDlg) PasswordDialog(if (folders == null) "Buat Backup" else "Backup folder terpilih",
         if (folders == null) "Simpan sebagai file baru di perangkat atau pilih Drive jika tersedia. Simpan password untuk pemulihan."
@@ -307,7 +323,7 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
         if (pw != null) {
             pendingPw = pw
             ExternalFlow.active = true
-            folderPicker.launch("DhikaApp-${if (folders == null) "full" else "folders"}-${System.currentTimeMillis()}.dhikabak")
+            folderPicker.launch("${BuildConfig.APP_BRAND.replace(" ", "")}-${if (folders == null) "full" else "folders"}-${System.currentTimeMillis()}.dhikabak")
         }
     }
     restoreUri?.let { uri ->

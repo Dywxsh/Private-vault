@@ -17,6 +17,10 @@
 > [!NOTE]
 > Panduan ini mengikuti kode di branch yang sedang kamu baca. Tombol **Unduh APK Terbaru** selalu menuju rilis stabil. Fitur yang masih diuji di [PR #27](https://github.com/ardhikarijal-source/Private-vault/pull/27) mungkin belum ada di APK tersebut.
 
+## Build eksperimental Avault
+
+Branch eksperimental ini menghasilkan APK debug dengan application ID `com.avault.experimental`, nama aplikasi **Avault**, dan penyimpanan lokal yang terpisah dari rilis utama. Artefak Actions bernama **Avault-experimental-debug-apk**. APK debug ini tidak dapat dipasang sebagai pembaruan di atas APK rilis utama.
+
 ## Panduan menu
 
 | Menu | Yang bisa kamu lakukan |

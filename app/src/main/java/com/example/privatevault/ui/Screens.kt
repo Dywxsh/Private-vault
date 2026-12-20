@@ -2,6 +2,8 @@
 
 package com.example.privatevault.ui
 
+import com.example.privatevault.BuildConfig
+
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -98,7 +100,7 @@ fun LockScreen(pm: PinManager, onUnlocked: () -> Unit) {
         val p = BiometricPrompt(a, ContextCompat.getMainExecutor(a), object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) = onUnlocked()
         })
-        p.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Buka Dhika App").setNegativeButtonText("Gunakan PIN").build())
+        p.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Buka ${BuildConfig.APP_BRAND}").setNegativeButtonText("Gunakan PIN").build())
     }
     LaunchedEffect(Unit) { if (!setup && pm.biometric && canBio) bio() }
 
@@ -147,7 +149,7 @@ fun LockScreen(pm: PinManager, onUnlocked: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Image(painterResource(R.drawable.vault_mark), "Dhika Vault", Modifier.size(54.dp))
+                    Image(painterResource(R.drawable.vault_mark), BuildConfig.APP_BRAND, Modifier.size(54.dp))
                     Spacer(Modifier.height(14.dp))
                     androidx.compose.animation.AnimatedContent(
                         targetState = title,
@@ -490,13 +492,18 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
     pendingCrop?.let { initial ->
         CardCropDialog(initial, cardAspect, cancel = { pendingCrop = null }) { crop ->
             try {
-                refreshContext.contentResolver.takePersistableUriPermission(
-                    Uri.parse(crop.uri), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                crop.save(dashboardPrefs)
-                dashboardBackground = crop
+                val sourceUri = Uri.parse(crop.uri)
+                val extension = refreshContext.contentResolver.getType(sourceUri)?.substringAfterLast('/')?.takeIf { it.matches(Regex("[A-Za-z0-9]{2,5}")) } ?: "img"
+                val savedImage = File(refreshContext.filesDir, "home_background").apply { mkdirs() }
+                val stableFile = File(savedImage, "background_${System.currentTimeMillis()}.$extension")
+                val input = refreshContext.contentResolver.openInputStream(sourceUri) ?: throw java.io.IOException("Foto tidak dapat dibaca")
+                input.use { source -> stableFile.outputStream().use { target -> source.copyTo(target) } }
+                val stableCrop = crop.copy(uri = Uri.fromFile(stableFile).toString())
+                stableCrop.save(dashboardPrefs)
+                dashboardBackground = stableCrop
                 pendingCrop = null
-            } catch (_: SecurityException) {
-                android.widget.Toast.makeText(refreshContext, "Akses foto gagal. Pilih foto lain.", android.widget.Toast.LENGTH_LONG).show()
+            } catch (error: Exception) {
+                android.widget.Toast.makeText(refreshContext, "Latar kartu gagal disimpan: ${error.message ?: "pilih foto lain"}.", android.widget.Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -527,9 +534,10 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
     val all = home?.media ?: emptyList()
     val folders = home?.folders ?: emptyList()
     var filterName by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    val visibleMedia = if (filterName == null) all else home?.byType?.get(MediaType.valueOf(filterName!!)).orEmpty()
+    val recentMedia = remember(all) { all.sortedByDescending { it.file.lastModified() }.take(8) }
+    val visibleMedia = if (filterName == null) recentMedia else recentMedia.filter { it.type == MediaType.valueOf(filterName!!) }
     val cols = (LocalConfiguration.current.screenWidthDp / 115).coerceIn(3, 8)
-    val shown = remember(visibleMedia, cols) { visibleMedia.take(cols * 4).chunked(cols) }
+    val shown = remember(visibleMedia, cols) { visibleMedia.chunked(cols) }
     var chooseDest by remember { mutableStateOf(false) }
     var newDialog by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
@@ -537,6 +545,8 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
     val exportFiles = rememberExportUi(repo, onChanged)
     var target by remember { mutableStateOf<File?>(null) }
     val selectedFiles = remember { mutableStateListOf<VaultFile>() }
+    var batchRename by remember { mutableStateOf(false) }
+    var batchName by remember { mutableStateOf("") }
     var allFolders by remember { mutableStateOf(false) }
     var tagHome by remember { mutableStateOf(false) }
     if (tagHome) TagEditor(repo, selectedFiles, { tagHome = false }) { tagHome = false; selectedFiles.clear(); onChanged() }
@@ -571,6 +581,7 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
         topBar = { if (selectedFiles.isEmpty()) HomeGreeting(onTrash) else TopAppBar(title = { Text("${selectedFiles.size} ${tr("dipilih")}") },
             navigationIcon = { IconButton(onClick = { selectedFiles.clear() }) { Icon(Icons.Default.Close, "Batal pilih") } },
             actions = {
+                IconButton(onClick = { batchName = ""; batchRename = true }) { Icon(Icons.Default.Edit, "Ganti nama serentak") }
                 IconButton(onClick = { tagHome = true }) { Icon(Icons.Default.Label, tr("Kelola tag")) }
                 IconButton(onClick = { val chosen = selectedFiles.toList(); selectedFiles.clear(); exportFiles(chosen) }) { Icon(Icons.Default.FileDownload, tr("Keluarkan file")) }
                 IconButton(onClick = { selectedFiles.forEach { repo.setFav(it, true) }; selectedFiles.clear(); onChanged() }) { Icon(Icons.Default.Favorite, tr("Favorit")) }
@@ -709,6 +720,36 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
                 }
             }
         })
+    if (batchRename) VaultDialog(
+        onDismissRequest = { batchRename = false },
+        title = { Text("Ganti nama beberapa file") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = batchName,
+                    onValueChange = { batchName = it },
+                    label = { Text("Nama dasar") },
+                    placeholder = { Text("Contoh: liburan") },
+                    singleLine = true
+                )
+                Text("Nomor mengikuti urutan pemilihan. Ekstensi asli tiap file tetap dipertahankan.", color = Muted, fontSize = 12.sp)
+            }
+        },
+        confirmButton = { ConfirmButton(tr("Simpan")) {
+            val requested = batchName.trim()
+            if (requested.isNotBlank()) {
+                val chosenFiles = selectedFiles.toList()
+                batchRename = false
+                scope.launch {
+                    val renamed = withContext(Dispatchers.IO) { repo.renameFiles(chosenFiles, requested) }
+                    selectedFiles.clear()
+                    onChanged()
+                    android.widget.Toast.makeText(ctx, "$renamed dari " + chosenFiles.size + " file berhasil diganti namanya", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        } },
+        dismissButton = { CancelButton(tr("Batal")) { batchRename = false } }
+    )
     if (newDialog) NameDialog(tr("Folder Baru"), "") { n -> newDialog = false; if (n != null) { if (repo.createFolder(n)) onChanged() else android.widget.Toast.makeText(ctx, "Nama folder tidak valid atau sudah ada", android.widget.Toast.LENGTH_SHORT).show() } }
     actionFile?.let { file ->
         VaultDialog(
@@ -821,17 +862,19 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
     var editingTags by remember { mutableStateOf(false) }
     if (editingTags) TagEditor(repo, sel, { editingTags = false }) { editingTags = false; sel.clear(); onChanged() }
     var selMenu by remember { mutableStateOf(false) }
+    var batchRename by remember { mutableStateOf(false) }
+    var batchName by remember { mutableStateOf("") }
     var sortSpec by remember(tabKey) { mutableStateOf(SortSpec.decode(repo.sortSpecFor(tabKey))) }
     // Menu "Gambar" kini menampilkan semua jenis media (foto, video, komik) lewat tab, bukan hanya foto.
-    val loaded by produceState<List<VaultFile>?>(catalog.lists[tabKey], catalog, tabKey) {
-        value = catalog.lists[tabKey] ?: withContext(Dispatchers.IO) {
-            if (rootFiles) repo.rootFiles() else if (folder == null) repo.favorites() else repo.files(folder)
+    val loaded by produceState<List<VaultFile>?>(catalog.lists[tabKey], catalog, tabKey, version) {
+        value = (if (rootFiles) null else catalog.lists[tabKey]) ?: withContext(Dispatchers.IO) {
+            if (rootFiles) repo.allFiles() else if (folder == null) repo.favorites() else repo.files(folder)
         }.also { if (rootFiles || folder == null) catalog.lists[tabKey] = it }
     }
     val source = loaded.orEmpty()
     val tabCounts = remember(source) { source.groupingBy { it.type }.eachCount() + (null to source.size) }
-    val tags by produceState<Map<String, String>>(emptyMap(), version) {
-        value = withContext(Dispatchers.IO) { repo.tagIndex() }
+    val tags by produceState<Map<String, String>>(emptyMap(), version, folderSearch) {
+        value = if (folderSearch.isBlank()) emptyMap() else withContext(Dispatchers.IO) { repo.tagIndex() }
     }
     val sorted by produceState<List<VaultFile>?>(null, source, tab, sortSpec, folderSearch, tags) {
         val type = tab
@@ -870,9 +913,14 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
     var actionFolder by remember { mutableStateOf(false) }
     var infoFolder by remember { mutableStateOf(false) }
     var deleteFolder by remember { mutableStateOf(false) }
+    var importTarget by remember { mutableStateOf<File?>(null) }
+    var chooseImportFolder by remember { mutableStateOf(false) }
+    var createImportFolder by remember { mutableStateOf(false) }
+    var importFolderName by remember { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(PickDocsForMove()) { uris ->
-        val destination = folder ?: if (rootFiles) repo.rootFolder() else null
+        val destination = importTarget ?: folder ?: if (rootFiles) repo.rootFolder() else null
         if (destination != null) importInto(repo, destination, uris)
+        importTarget = null
     }
     LaunchedEffect(requestImport) {
         if (rootFiles && requestImport) {
@@ -888,7 +936,7 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
     Scaffold(containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = { TopAppBar(title = {
                 val heading = if (selecting) "${sel.size} ${tr("dipilih")}"
-                    else if (rootFiles) tr("Di Luar Folder") else folder?.name ?: tr("Favorit")
+                    else if (rootFiles) tr("Utama") else folder?.name ?: tr("Favorit")
                 Text(heading, Modifier.fillMaxWidth().padding(end = 6.dp).basicMarquee(iterations = Int.MAX_VALUE),
                     maxLines = 1, fontSize = 21.sp)
             },
@@ -942,6 +990,8 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
                     Box {
                         FilledTonalIconButton(enabled = sel.isNotEmpty(), onClick = { selMenu = true }) { Icon(Icons.Default.MoreVert, "Tindakan lain") }
                         GlassActions(selMenu, { selMenu = false }) {
+                            DropdownMenuItem(text = { Text("Ganti nama serentak") }, leadingIcon = { Icon(Icons.Default.Edit, null) },
+                                onClick = { selMenu = false; batchName = ""; batchRename = true })
                             DropdownMenuItem(text = { Text(tr("Kelola tag")) }, leadingIcon = { Icon(Icons.Default.Label, null) },
                                 onClick = { selMenu = false; editingTags = true })
                             DropdownMenuItem(text = { Text(tr("Pindahkan ke folder")) }, leadingIcon = { Icon(Icons.Default.DriveFileMove, null) },
@@ -958,7 +1008,7 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
                 }
             }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)) },
         floatingActionButton = { if (folder != null || (rootFiles && showBottomNav)) FloatingActionButton(
-            onClick = { if (Ops.running) Ops.showProgress() else { ExternalFlow.active = true; picker.launch(arrayOf("*/*")) } },
+            onClick = { if (Ops.running) Ops.showProgress() else if (rootFiles) chooseImportFolder = true else { ExternalFlow.active = true; picker.launch(arrayOf("*/*")) } },
             containerColor = Accent, contentColor = Color.White
         ) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -979,7 +1029,7 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
                 containerColor = Color0d
             ) {
                 NavigationBarItem(false, onHome, { Icon(Icons.Default.Home, null) }, label = { Text(tr("Beranda")) })
-                NavigationBarItem(rootFiles, onRootFiles, { Icon(Icons.Default.Image, null) }, label = { Text("Gambar") })
+                NavigationBarItem(rootFiles, onRootFiles, { Icon(Icons.Default.Folder, null) }, label = { Text("Utama") })
                 NavigationBarItem(!rootFiles, onFav, { Icon(Icons.Default.FavoriteBorder, null) }, label = { Text(tr("Favorit")) })
                 NavigationBarItem(false, onSettings, { Icon(Icons.Default.Settings, null) }, label = { Text(tr("Pengaturan")) })
             } else if (folder != null && !selecting && clipboard.isNotEmpty()) BottomAppBar(containerColor = Color0d) {
@@ -1029,6 +1079,87 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
             }
         }
     }
+    if (chooseImportFolder) VaultDialog(
+        onDismissRequest = { chooseImportFolder = false },
+        title = { Text(tr("Pilih folder tujuan")) },
+        confirmButton = {},
+        dismissButton = { CancelButton(tr("Batal")) { chooseImportFolder = false } },
+        text = {
+            Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val foldersForImport = remember(version, catalog) { repo.folders() }
+                if (foldersForImport.isEmpty()) Text(tr("Belum ada folder. Buat folder baru untuk menyimpan file."))
+                foldersForImport.forEach { destination ->
+                    FolderLine(repo, destination, null, repo.files(destination).size) {
+                        chooseImportFolder = false
+                        importTarget = destination
+                        ExternalFlow.active = true
+                        picker.launch(arrayOf("*/*"))
+                    }
+                }
+                OutlinedButton(onClick = {
+                    chooseImportFolder = false
+                    importFolderName = ""
+                    createImportFolder = true
+                }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Default.CreateNewFolder, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr("Buat folder baru"))
+                }
+            }
+        })
+    if (createImportFolder) VaultDialog(
+        onDismissRequest = { createImportFolder = false },
+        title = { Text(tr("Buat folder baru")) },
+        text = {
+            OutlinedTextField(value = importFolderName, onValueChange = { importFolderName = it },
+                label = { Text(tr("Nama folder")) }, singleLine = true)
+        },
+        confirmButton = { ConfirmButton(tr("Buat")) {
+            val name = importFolderName.trim()
+            if (name.isNotBlank()) {
+                if (repo.createFolder(name)) {
+                    val destination = File(repo.rootFolder(), name)
+                    createImportFolder = false
+                    importTarget = destination
+                    onChanged()
+                    ExternalFlow.active = true
+                    picker.launch(arrayOf("*/*"))
+                } else android.widget.Toast.makeText(ctx, tr("Nama folder tidak valid atau sudah ada"), android.widget.Toast.LENGTH_SHORT).show()
+            }
+        } },
+        dismissButton = { CancelButton(tr("Batal")) { createImportFolder = false } }
+    )
+    if (batchRename) VaultDialog(
+        onDismissRequest = { batchRename = false },
+        title = { Text("Ganti nama beberapa file") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = batchName,
+                    onValueChange = { batchName = it },
+                    label = { Text("Nama dasar") },
+                    placeholder = { Text("Contoh: liburan") },
+                    singleLine = true
+                )
+                Text("Urutan mengikuti urutan file dipilih: liburan(1), liburan(2), liburan(3). Ekstensi asli setiap file tetap dipertahankan.", color = Muted, fontSize = 12.sp)
+            }
+        },
+        confirmButton = { ConfirmButton(tr("Simpan")) {
+            val requested = batchName.trim()
+            if (requested.isNotBlank()) {
+                val chosen = sel.toList()
+                batchRename = false
+                scope.launch {
+                    val renamed = withContext(Dispatchers.IO) { repo.renameFiles(chosen, requested) }
+                    sel.clear()
+                    onChanged()
+                    android.widget.Toast.makeText(ctx, "$renamed dari " + chosen.size + " file berhasil diganti namanya", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        } },
+        dismissButton = { CancelButton(tr("Batal")) { batchRename = false } }
+    )
     if (confirmDelete) VaultDialog(onDismissRequest = { confirmDelete = false }, icon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) }, title = { Text(tr("Konfirmasi Hapus")) }, text = { Text("${sel.size} file akan dipindahkan ke Sampah selama 30 hari.") }, confirmButton = { ConfirmButton(tr("Ya, hapus"), destructive = true) { val selected = sel.toList(); sel.clear(); confirmDelete = false; scope.launch { withContext(Dispatchers.IO) { selected.forEach(repo::delete) }; onChanged() } } }, dismissButton = { CancelButton(tr("Tidak")) { confirmDelete = false } })
     if (rename && folder != null) NameDialog(tr("Ubah Nama"), folder.name) { n -> rename = false; if (n != null) { if (repo.renameFolder(folder, n)) { onChanged(); onBack() } else android.widget.Toast.makeText(ctx, "Nama folder tidak valid atau sudah ada", android.widget.Toast.LENGTH_SHORT).show() } }
     if (moveDlg) VaultDialog({ moveDlg = false }, title = { Text(tr("Pindahkan ke")) }, confirmButton = {},
@@ -1171,7 +1302,6 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
     var pinDlg by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var confirmThumbs by remember { mutableStateOf(false) }
     val backup = rememberBackupUi(repo, onChanged)
     var moveOrig by remember { mutableStateOf(repo.moveOriginals) }
     Scaffold(containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground, topBar = { TopAppBar(title = { Text(tr("Pengaturan")) }, navigationIcon = { IconButton(onBack) { Icon(Icons.Default.ArrowBack, null) } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)) }) { pad ->
@@ -1182,8 +1312,8 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
                     ctx.getSharedPreferences("appearance", 0).edit().putBoolean("dark", it).apply()
                 }) })
             Text(tr("Keamanan"), color = Muted, fontWeight = FontWeight.SemiBold)
-            SettingCard(tr("Izinkan tangkapan dan rekaman layar"), Icons.Default.Screenshot,
-                "Saat aktif, isi brankas yang terbuka bisa terlihat dalam rekaman dan pratinjau aplikasi terbaru.",
+            SettingCard(tr("Izinkan screenshot"), Icons.Default.Screenshot,
+                "Izinkan screenshot saat di dalam aplikasi. Jika dimatikan, Anda tidak dapat melakukan screenshot.",
                 trailing = { Switch(allowCapture, onCheckedChange = { enabled ->
                     allowCapture = enabled
                     ctx.getSharedPreferences("appearance", 0).edit().putBoolean("allowCapture", enabled).apply()
@@ -1203,22 +1333,6 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
             SettingCard(tr("Pindahkan file asli"), Icons.Default.DriveFileMove,
                 action = { moveOrig = !moveOrig; repo.moveOriginals = moveOrig },
                 trailing = { Switch(moveOrig, { moveOrig = it; repo.moveOriginals = it }) })
-            SettingCard(tr("Perbarui thumbnail"), Icons.Default.Refresh,
-                action = { confirmThumbs = true })
-            if (confirmThumbs) VaultDialog(
-                onDismissRequest = { confirmThumbs = false },
-                title = { Text(tr("Perbarui thumbnail?")) },
-                text = { Text(tr("Thumbnail video dan komik akan dibuat ulang saat terlihat. Proses berjalan di latar belakang.")) },
-                confirmButton = { ConfirmButton(tr("Perbarui")) {
-                    confirmThumbs = false
-                    scope.launch {
-                        val n = withContext(Dispatchers.IO) { repo.rebuildThumbnails(video = true, comic = true, onlyDark = false) }
-                        android.widget.Toast.makeText(ctx, "$n thumbnail akan dibuat ulang", android.widget.Toast.LENGTH_SHORT).show()
-                        onChanged()
-                    }
-                } },
-                dismissButton = { CancelButton(tr("Batal")) { confirmThumbs = false } }
-            )
             Text(tr("Cadangan"), color = Muted, fontWeight = FontWeight.SemiBold)
             var received by remember { mutableIntStateOf(0) }
             SettingCard(tr("Buat Backup"), Icons.Default.Backup,
@@ -1226,17 +1340,21 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
                 caption = { PendingFiles(repo, received) }, action = backup.startBackup)
             SettingCard(tr("Pulihkan Backup"), Icons.Default.Restore,
                 action = backup.startRestore)
-            Text(tr("Berbagi file"), color = Muted, fontWeight = FontWeight.SemiBold)
-            NearbySharePanel(repo, { received++; onChanged() }, backup.startRestore)
+            if (!BuildConfig.IS_EXPERIMENTAL) {
+                Text(tr("Berbagi file"), color = Muted, fontWeight = FontWeight.SemiBold)
+                NearbySharePanel(repo, { received++; onChanged() }, backup.startRestore)
+            }
             Text(tr("Tentang"), color = Muted, fontWeight = FontWeight.SemiBold)
             LanguageSetting()
             val versionName = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "-"
-            SettingCard(tr("Periksa Pembaruan"), Icons.Default.SystemUpdate,
-                action = if (checkingUpdates) null else onCheckUpdates, trailing = {
-                    if (checkingUpdates) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    else Text("v$versionName", color = Muted, fontSize = 12.sp)
-                })
-            SupportLinks()
+            if (!BuildConfig.IS_EXPERIMENTAL) {
+                SettingCard(tr("Periksa Pembaruan"), Icons.Default.SystemUpdate,
+                    action = if (checkingUpdates) null else onCheckUpdates, trailing = {
+                        if (checkingUpdates) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        else Text("v$versionName", color = Muted, fontSize = 12.sp)
+                    })
+                SupportLinks()
+            }
         }
     }
     if (pinDlg) {

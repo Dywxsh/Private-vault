@@ -1,5 +1,7 @@
 package com.example.privatevault.ui
 
+import com.example.privatevault.BuildConfig
+
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.rememberScrollState
@@ -124,7 +126,7 @@ internal fun PeekingSanta() {
 internal fun HolidayShelf(close: () -> Unit) {
     val art = holidayArt(true)
     val labels = listOf(tr("Gambar"), tr("Video"), tr("Komik")).map { it.uppercase(java.util.Locale.ROOT) }
-    val title = tr("Selamat datang di Dhika App")
+    val title = if (BuildConfig.IS_EXPERIMENTAL) "Selamat datang di Avault" else tr("Selamat datang di Dhika App")
     val wish = tr("Rayakan liburan dengan lebih seru dan menyenangkan!")
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (art == null) CircularProgressIndicator()

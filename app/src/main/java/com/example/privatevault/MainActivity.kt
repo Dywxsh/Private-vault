@@ -78,7 +78,7 @@ class MainActivity : FragmentActivity() {
                 val playInstall = remember { installedByPlay(this@MainActivity) }
                 var playRequest by remember { mutableIntStateOf(0) }
                 val checkUpdatesManually: () -> Unit = {
-                    if (playInstall) playRequest++ else if (!checkingUpdates) {
+                    if (!BuildConfig.IS_EXPERIMENTAL && playInstall) playRequest++ else if (!BuildConfig.IS_EXPERIMENTAL && !checkingUpdates) {
                         checkingUpdates = true
                         updateScope.launch {
                             val result = runCatching { AppUpdater.check(this@MainActivity) }
@@ -93,7 +93,7 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 LaunchedEffect(Unit) {
-                    if (!playInstall) availableUpdate = runCatching { AppUpdater.check(this@MainActivity) }.getOrNull()
+                    if (!BuildConfig.IS_EXPERIMENTAL && !playInstall) availableUpdate = runCatching { AppUpdater.check(this@MainActivity) }.getOrNull()
                 }
                 var screen by remember { mutableStateOf<Screen>(Screen.Home) }
                 var revision by remember { mutableIntStateOf(0) }
@@ -203,10 +203,10 @@ class MainActivity : FragmentActivity() {
                             }
                         }
                     }
-                    if (playInstall) PlayUpdates(this@MainActivity, playRequest)
+                    if (!BuildConfig.IS_EXPERIMENTAL && playInstall) PlayUpdates(this@MainActivity, playRequest)
                     if (!Ops.running && availableUpdate == null && screen == Screen.Home) FeatureNotes()
                     CompositionLocalProvider(LocalProgressGlass provides progressGlass) { OpsHost() } // dialog progres/hasil backup & pemulihan
-                    if (!Ops.running && (availableUpdate != null || checkFailed)) UpdatePrompt(this@MainActivity, availableUpdate) {
+                    if (!BuildConfig.IS_EXPERIMENTAL && !Ops.running && (availableUpdate != null || checkFailed)) UpdatePrompt(this@MainActivity, availableUpdate) {
                         availableUpdate = null
                         checkFailed = false
                     }
