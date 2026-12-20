@@ -502,8 +502,8 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
                 stableCrop.save(dashboardPrefs)
                 dashboardBackground = stableCrop
                 pendingCrop = null
-            } catch (_: SecurityException) {
-                android.widget.Toast.makeText(refreshContext, "Akses foto gagal. Pilih foto lain.", android.widget.Toast.LENGTH_LONG).show()
+            } catch (error: Exception) {
+                android.widget.Toast.makeText(refreshContext, "Latar kartu gagal disimpan: ${error.message ?: "pilih foto lain"}.", android.widget.Toast.LENGTH_LONG).show()
             }
         }
     }
