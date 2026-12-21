@@ -242,21 +242,11 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
 }
 
 @Composable
-fun ZoomImage(file: File, onInteraction: () -> Unit = {}, onTap: () -> Unit = {}) {
+fun ZoomImage(file: File, animation: android.graphics.drawable.Drawable? = null, onInteraction: () -> Unit = {}, onTap: () -> Unit = {}) {
     var scale by remember(file) { mutableFloatStateOf(1f) }
     var offsetX by remember(file) { mutableFloatStateOf(0f) }
     var offsetY by remember(file) { mutableFloatStateOf(0f) }
-    val ctx = LocalContext.current
-    val request = remember(file) {
-        coil.request.ImageRequest.Builder(ctx).data(file)
-            .memoryCachePolicy(coil.request.CachePolicy.DISABLED).build() // jangan simpan foto brankas di cache memori
-    }
-    coil.compose.AsyncImage(
-        model = request,
-        imageLoader = ViewerImages.loader(ctx),
-        contentDescription = "Foto, cubit untuk memperbesar",
-        contentScale = ContentScale.Fit,
-        modifier = Modifier.fillMaxSize().clipToBounds()
+    val modifier = Modifier.fillMaxSize().clipToBounds()
              .pointerInput(file) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
@@ -316,6 +306,44 @@ fun ZoomImage(file: File, onInteraction: () -> Unit = {}, onTap: () -> Unit = {}
                 translationX = offsetX
                 translationY = offsetY
             }
+    if (animation != null) {
+        val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+        androidx.compose.ui.viewinterop.AndroidView(
+            modifier = modifier,
+            factory = { context -> android.widget.ImageView(context).apply {
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                contentDescription = "Animasi WebP, cubit untuk memperbesar"
+            } },
+            update = { if (it.drawable !== animation) it.setImageDrawable(animation) }
+        )
+        DisposableEffect(animation, owner) {
+            val player = animation as android.graphics.drawable.Animatable
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                when (event) {
+                    androidx.lifecycle.Lifecycle.Event.ON_START -> player.start()
+                    androidx.lifecycle.Lifecycle.Event.ON_STOP -> player.stop()
+                    else -> Unit
+                }
+            }
+            owner.lifecycle.addObserver(observer)
+            onDispose {
+                owner.lifecycle.removeObserver(observer)
+                player.stop()
+            }
+        }
+        return
+    }
+    val ctx = LocalContext.current
+    val request = remember(file) {
+        coil.request.ImageRequest.Builder(ctx).data(file)
+            .memoryCachePolicy(coil.request.CachePolicy.DISABLED).build() // jangan simpan foto brankas di cache memori
+    }
+    coil.compose.AsyncImage(
+        model = request,
+        imageLoader = ViewerImages.loader(ctx),
+        contentDescription = "Foto, cubit untuk memperbesar",
+        contentScale = ContentScale.Fit,
+        modifier = modifier
     )
 }
 
