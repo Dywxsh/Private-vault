@@ -1,6 +1,9 @@
 package com.example.privatevault
 
 import android.os.Bundle
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
@@ -256,10 +259,48 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
         }
     }
 
+    private class PreviewError(message: String) : Exception(message)
+    private data class Document(val file: File, val animation: Drawable? = null)
+
+    // RIFF size occupies bytes 4..7. The provider's name and MIME can be generic.
+    private fun isAnimatedWebP(file: File): Boolean = file.inputStream().use {
+        val header = ByteArray(21)
+        if (it.read(header) != header.size) return false
+        String(header, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+            String(header, 8, 8, Charsets.US_ASCII) == "WEBPVP8X" &&
+            (header[20].toInt() and 0x02) != 0
+    }
+
+    private fun checkDimensions(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) throw PreviewError("Dimensi gambar tidak terbaca.")
+        if (width.toLong() * height > 100_000_000L)
+            throw PreviewError("Resolusi gambar melebihi 100 megapiksel.")
+    }
+
+    @androidx.annotation.RequiresApi(28)
+    private fun webP(file: File): Document {
+        // Do not gate animated WebP on a still-bitmap bounds probe.
+        val drawable = try {
+            ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                if (info.mimeType != "image/webp") throw PreviewError("Format WebP tidak valid.")
+                val size = info.size
+                checkDimensions(size.width, size.height)
+                val edge = maxOf(size.width, size.height)
+                if (edge > 2048) decoder.setTargetSampleSize((edge + 2047) / 2048)
+            }
+        } catch (e: java.io.IOException) {
+            throw PreviewError("WebP tidak dapat didekode. Coba unduh ulang file asli.")
+        }
+        if (drawable !is AnimatedImageDrawable)
+            throw PreviewError("Perangkat tidak dapat memutar animasi WebP ini.")
+        drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+        return Document(file, drawable)
+    }
+
     @Composable
     private fun Preview(uri: Uri, controls: Boolean, showControls: (Boolean) -> Unit) {
-        var ready by remember { mutableStateOf<File?>(null) }
-        var failed by remember { mutableStateOf(false) }
+        var ready by remember(uri) { mutableStateOf<Document?>(null) }
+        var error by remember(uri) { mutableStateOf<String?>(null) }
         val prefs = remember { getSharedPreferences("appearance", 0) }
         var vertical by remember { mutableStateOf(prefs.getBoolean("externalVertical", true)) }
         LaunchedEffect(uri) {
@@ -283,9 +324,16 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
                                 val n = input.read(buffer)
                                 if (n < 0) break
                                 bytes += n
-                                require(bytes <= if (comic) 536870912L else 67108864L)
+                                if (bytes > (if (comic) 536870912L else 67108864L))
+                                    throw PreviewError(if (comic) "CBZ melebihi 512 MiB." else "Gambar melebihi 64 MiB.")
                                 out.write(buffer, 0, n)
                             }
+                        }
+                        if (file.length() == 0L) throw PreviewError("File kosong. Coba unduh ulang.")
+                        if (!comic && isAnimatedWebP(file)) {
+                            if (Build.VERSION.SDK_INT < 28)
+                                throw PreviewError("Pemutar WebP animasi memerlukan Android 9 atau lebih baru.")
+                            return@withContext webP(file)
                         }
                         if (comic) java.util.zip.ZipFile(file).use { zip ->
                             require(zip.size() in 1..4000)
@@ -299,26 +347,32 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
                         } else {
                             val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                             android.graphics.BitmapFactory.decodeFile(file.path, bounds)
-                            require(bounds.outMimeType in listOf("image/jpeg", "image/png", "image/gif", "image/webp"))
-                            require(bounds.outWidth.toLong() * bounds.outHeight in 1..100000000L)
+                            if (bounds.outMimeType !in listOf("image/jpeg", "image/png", "image/gif", "image/webp"))
+                                throw PreviewError("Format gambar tidak dikenali atau file rusak.")
+                            checkDimensions(bounds.outWidth, bounds.outHeight)
                         }
-                        file
+                        Document(file)
                     }
                 }
                 kotlinx.coroutines.awaitCancellation()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { failed = true }
+            catch (e: PreviewError) { error = e.message }
+            catch (_: SecurityException) { error = "Izin baca ditolak. Bagikan ulang dari aplikasi asal." }
+            catch (_: java.io.FileNotFoundException) { error = "File tidak tersedia. Simpan di perangkat lalu buka lagi." }
+            catch (_: java.util.zip.ZipException) { error = "Arsip CBZ tidak dapat dibaca." }
+            catch (_: java.io.IOException) { error = "Gagal membaca atau menyalin file. Periksa ruang penyimpanan." }
+            catch (_: Exception) { error = "File tidak didukung atau isi arsip tidak valid." }
             finally { temp?.delete() }
         }
-        val file = ready
+        val file = ready?.file
         when {
-            failed -> Text("File tidak didukung, terlalu besar, atau tidak dapat dibaca.", color = Color.White)
+            error != null -> Text(error.orEmpty(), Modifier.padding(24.dp), color = Color.White)
             file == null -> CircularProgressIndicator()
             file.extension == "cbz" -> CbzReader(file, null, null, vertical, {
                 vertical = it
                 prefs.edit().putBoolean("externalVertical", it).apply()
             }, fullscreen = true, onInteraction = { showControls(false) }, controlsVisible = controls, onToggleControls = { showControls(!controls) })
-            else -> ZoomImage(file)
+            else -> ZoomImage(file, animation = ready?.animation)
         }
     }
 }
