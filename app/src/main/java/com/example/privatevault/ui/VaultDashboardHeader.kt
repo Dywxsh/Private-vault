@@ -43,9 +43,9 @@ internal fun VaultDashboardHeader(
                 CardPhoto(background, Modifier.matchParentSize().then(searchGlass.source))
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x18FFFFFF), Color(0x440A2638)))))
             }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Brankas saya"), Modifier.weight(1f), color = cardInk, fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold)
+                    Text(tr("Brankas saya"), Modifier.weight(1f), color = cardInk, fontSize = 27.sp, lineHeight = 33.sp, fontWeight = FontWeight.Bold)
                     FilledTonalIconButton(onClick = onEditBackground, modifier = Modifier.size(42.dp)) {
                         Icon(Icons.Default.Edit, tr("Ubah foto latar Brankas saya"), tint = ink)
                     }
