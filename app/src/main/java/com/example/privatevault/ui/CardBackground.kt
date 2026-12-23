@@ -140,9 +140,9 @@ internal fun CardCropDialog(initial: CardBackground, aspect: Float, cancel: () -
     val ready = loaded != null && !saving
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    VaultDialog(onDismissRequest = { if (!saving) cancel() }, title = { Text("Atur latar kartu") }, text = {
+    VaultDialog(onDismissRequest = { if (!saving) cancel() }, title = { Text(tr("Atur latar kartu")) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text("Geser foto dan cubit untuk mengatur bagian yang terlihat.")
+            Text(tr("Geser foto dan cubit untuk mengatur bagian yang terlihat."))
             Spacer(Modifier.height(12.dp))
             Box(Modifier.fillMaxWidth().aspectRatio(aspect).clip(MaterialTheme.shapes.large),
                 contentAlignment = Alignment.Center) {
@@ -162,12 +162,12 @@ internal fun CardCropDialog(initial: CardBackground, aspect: Float, cancel: () -
                                 y = focus(crop.y, old.height - frame.height, next.height - frame.height, center.y, pan.y))
                         }
                     }, painter)
-                    painter.state is AsyncImagePainter.State.Error -> Text("Foto gagal dibuka. Pilih gambar lain.")
+                    painter.state is AsyncImagePainter.State.Error -> Text(tr("Foto gagal dibuka. Pilih gambar lain."))
                     else -> CircularProgressIndicator()
                 }
             }
             Slider(value = crop.zoom, onValueChange = { crop = crop.copy(zoom = it) }, valueRange = 1f..5f, enabled = ready)
-            TextButton(enabled = !saving, onClick = { crop = CardBackground(initial.uri) }) { Text("Atur ulang") }
+            TextButton(enabled = !saving, onClick = { crop = CardBackground(initial.uri) }) { Text(tr("Atur ulang")) }
         }
     }, confirmButton = {
         TextButton(enabled = ready, onClick = {
@@ -183,10 +183,10 @@ internal fun CardCropDialog(initial: CardBackground, aspect: Float, cancel: () -
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        android.widget.Toast.makeText(ctx, "Gagal menyimpan latar. Periksa ruang penyimpanan.", 1).show()
+                        android.widget.Toast.makeText(ctx, tr("Gagal menyimpan latar. Periksa ruang penyimpanan."), 1).show()
                     } finally { saving = false }
                 }
             }
-        }) { Text(if (saving) "Menyimpan…" else "Simpan") }
+        }) { Text(if (saving) tr("Menyimpan…") else tr("Simpan")) }
     }, dismissButton = { if (!saving) CancelButton(onClick = cancel) })
 }
