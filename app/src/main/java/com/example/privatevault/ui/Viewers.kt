@@ -242,17 +242,25 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
 
 @Composable
 fun ZoomImage(file: File, animation: android.graphics.drawable.Drawable? = null, onInteraction: () -> Unit = {}, onTap: () -> Unit = {}) {
+    val tap by rememberUpdatedState(onTap)
+    val interact by rememberUpdatedState(onInteraction)
     var scale by remember(file) { mutableFloatStateOf(1f) }
     var offsetX by remember(file) { mutableFloatStateOf(0f) }
     var offsetY by remember(file) { mutableFloatStateOf(0f) }
     val modifier = Modifier.fillMaxSize().clipToBounds()
              .pointerInput(file) {
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(requireUnconsumed = false).position
+                    var dragging = false
                     do {
                         val event = awaitPointerEvent()
                         val active = event.changes.filter { it.pressed }
-                        if (event.changes.any { (it.position - it.previousPosition).getDistance() > 1f }) onInteraction()
+                        if (!dragging && (active.size > 1 || active.any {
+                                (it.position - down).getDistance() > viewConfiguration.touchSlop
+                            })) {
+                            dragging = true
+                            interact()
+                        }
                         if (active.size >= 2) {
                             val a = active[0]; val b = active[1]
                             val oldDx = a.previousPosition.x - b.previousPosition.x
@@ -272,7 +280,7 @@ fun ZoomImage(file: File, animation: android.graphics.drawable.Drawable? = null,
                             offsetX = if (scale == 1f) 0f else (offsetX * factor + panX).coerceIn(-limitX, limitX)
                             offsetY = if (scale == 1f) 0f else (offsetY * factor + panY).coerceIn(-limitY, limitY)
                             event.changes.forEach { it.consume() }
-                        } else if (active.size == 1 && scale > 1f) {
+                        } else if (active.size == 1 && dragging && scale > 1f) {
                             val change = active.first()
                             val dx = change.position.x - change.previousPosition.x
                             val dy = change.position.y - change.previousPosition.y
@@ -292,7 +300,7 @@ fun ZoomImage(file: File, animation: android.graphics.drawable.Drawable? = null,
             }
             .pointerInput(file) {
                 detectTapGestures(
-                    onTap = { onTap() },
+                    onTap = { tap() },
                     onDoubleTap = {
                         if (scale > 1f) { scale = 1f; offsetX = 0f; offsetY = 0f }
                         else scale = 2f
