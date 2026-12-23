@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import com.example.privatevault.R
 import androidx.compose.ui.res.painterResource
@@ -561,7 +562,6 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
     fun addFiles() {
             when (folders.size) {
                 0 -> { android.widget.Toast.makeText(ctx, "Buat folder dulu untuk menyimpan file", android.widget.Toast.LENGTH_SHORT).show(); newDialog = true }
-                1 -> launchPicker(folders[0])
                 else -> chooseDest = true
             }
     }
@@ -578,7 +578,12 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
                 IconButton(onClick = { tagHome = true }) { Icon(Icons.Default.Label, tr("Kelola tag")) }
                 IconButton(onClick = { val chosen = selectedFiles.toList(); selectedFiles.clear(); exportFiles(chosen) }) { Icon(Icons.Default.FileDownload, tr("Keluarkan file")) }
                 IconButton(onClick = { selectedFiles.forEach { repo.setFav(it, true) }; selectedFiles.clear(); onChanged() }) { Icon(Icons.Default.Favorite, tr("Favorit")) }
-                IconButton(onClick = { val chosen = selectedFiles.toList(); selectedFiles.clear(); scope.launch { withContext(Dispatchers.IO) { chosen.forEach(repo::delete) }; onChanged() } }) { Icon(Icons.Default.Delete, tr("Pindahkan ke Sampah")) }
+                IconButton(onClick = {
+                    if (Ops.running) Ops.showProgress() else {
+                        trashFiles(repo, selectedFiles.toList(), onChanged)
+                        selectedFiles.clear()
+                    }
+                }) { Icon(Icons.Default.Delete, tr("Pindahkan ke Sampah")) }
             }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)) },
         floatingActionButton = { if (showBottomNav) ExtendedFloatingActionButton(onClick = {
             addFiles()
@@ -606,7 +611,7 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
         }, modifier = Modifier.fillMaxSize().padding(pad)) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item(key = "cover", contentType = "cover") {
-                VaultDashboardHeader(all.size, folders.size, home != null, onOpenSearch,
+                VaultDashboardHeader(all.size, folders.size, home != null, onOpenSearch, onFav,
                     dashboardBackground, { cardAspect = it }) {
                     ExternalFlow.active = true
                     backgroundPicker.launch(arrayOf("image/*"))
@@ -665,11 +670,7 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
             item(key = "filters", contentType = "filters") {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(null to tr("Semua"), MediaType.PHOTO to tr("Foto"), MediaType.VIDEO to tr("Video"), MediaType.COMIC to tr("Komik")).forEach { (type, label) ->
-                        val chosen = filterName == type?.name
-                        FilterChip(selected = chosen, modifier = Modifier.dockGlass(chosen),
-                            border = null, colors = FilterChipDefaults.filterChipColors(
-                                containerColor = Color.Transparent, selectedContainerColor = Color.Transparent,
-                                selectedLabelColor = Accent), onClick = {
+                        FilterChip(selected = filterName == type?.name, onClick = {
                             retainedRows = if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
                                 maxOf(retainedRows, shown.size) else 0
                             filterName = type?.name
@@ -787,16 +788,7 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
         text = { Text("Isi folder akan dipindahkan ke Sampah selama 30 hari.") },
         confirmButton = { ConfirmButton("Hapus", destructive = true) {
             confirmFolders = false
-            val dirs = chosen.toList()
-            Ops.start("Menghapus folder", onDone = onChanged) { report ->
-                var removed = 0
-                dirs.forEachIndexed { index, dir ->
-                    kotlinx.coroutines.yield()
-                    if (repo.deleteFolder(dir)) removed++
-                    report((index + 1f) / dirs.size, dir.name)
-                }
-                "$removed dari ${dirs.size} folder dihapus."
-            }
+            trashFolders(repo, chosen.toList(), onChanged)
         } }, dismissButton = { CancelButton { confirmFolders = false } })
     actionFolder?.let { folder ->
         VaultDialog(
@@ -830,7 +822,7 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
         }
     } }
     infoFolder?.let { FolderInfoDialog(it) { infoFolder = null } }
-    deleteFolder?.let { folder -> VaultDialog(onDismissRequest = { deleteFolder = null }, icon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) }, title = { Text(tr("Hapus folder?")) }, text = { Text(tr("Isi folder akan dipindahkan ke Sampah selama 30 hari.")) }, confirmButton = { ConfirmButton(tr("Ya, hapus"), destructive = true) { deleteFolder = null; scope.launch { withContext(Dispatchers.IO) { repo.deleteFolder(folder) }; onChanged() } } }, dismissButton = { CancelButton(tr("Tidak")) { deleteFolder = null } }) }
+    deleteFolder?.let { folder -> VaultDialog(onDismissRequest = { deleteFolder = null }, icon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) }, title = { Text(tr("Hapus folder?")) }, text = { Text(tr("Isi folder akan dipindahkan ke Sampah selama 30 hari.")) }, confirmButton = { ConfirmButton(tr("Ya, hapus"), destructive = true) { deleteFolder = null; trashFolders(repo, listOf(folder), onChanged) } }, dismissButton = { CancelButton(tr("Tidak")) { deleteFolder = null } }) }
 }
 private val Color0d get() = if (nightMode) Card else androidx.compose.ui.graphics.Color(0xFFF1F9FF)
 
@@ -1089,7 +1081,12 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
             }
         }
     }
-    if (confirmDelete) VaultDialog(onDismissRequest = { confirmDelete = false }, icon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) }, title = { Text(tr("Konfirmasi Hapus")) }, text = { Text("${sel.size} file akan dipindahkan ke Sampah selama 30 hari.") }, confirmButton = { ConfirmButton(tr("Ya, hapus"), destructive = true) { val selected = sel.toList(); sel.clear(); confirmDelete = false; scope.launch { withContext(Dispatchers.IO) { selected.forEach(repo::delete) }; onChanged() } } }, dismissButton = { CancelButton(tr("Tidak")) { confirmDelete = false } })
+    if (confirmDelete) VaultDialog(onDismissRequest = { confirmDelete = false }, icon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) }, title = { Text(tr("Konfirmasi Hapus")) }, text = { Text("${sel.size} file akan dipindahkan ke Sampah selama 30 hari.") }, confirmButton = { ConfirmButton(tr("Ya, hapus"), destructive = true) { confirmDelete = false
+            if (Ops.running) Ops.showProgress() else {
+                trashFiles(repo, sel.toList(), onChanged)
+                sel.clear()
+                keepSelection = false
+            } } }, dismissButton = { CancelButton(tr("Tidak")) { confirmDelete = false } })
     if (rename && folder != null) NameDialog(tr("Ubah Nama"), folder.name) { n -> rename = false; if (n != null) { if (repo.renameFolder(folder, n)) { onChanged(); onBack() } else android.widget.Toast.makeText(ctx, "Nama folder tidak valid atau sudah ada", android.widget.Toast.LENGTH_SHORT).show() } }
     if (moveDlg) VaultDialog({ moveDlg = false }, title = { Text(tr("Pindahkan ke")) }, confirmButton = {},
         text = {
@@ -1144,7 +1141,10 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
     deleteFile?.let { file -> VaultDialog(onDismissRequest = { deleteFile = null }, icon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) }, title = { Text(tr("Hapus file?")) }, text = { Text(tr("File akan dipindahkan ke Sampah selama 30 hari.")) }, confirmButton = { ConfirmButton(tr("Ya, hapus"), destructive = true) { deleteFile = null; scope.launch { withContext(Dispatchers.IO) { repo.delete(file) }; onChanged() } } }, dismissButton = { CancelButton(tr("Tidak")) { deleteFile = null } }) }
 
     if (infoFolder && folder != null) FolderInfoDialog(folder) { infoFolder = false }
-    if (deleteFolder && folder != null) VaultDialog(onDismissRequest = { deleteFolder = false }, icon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) }, title = { Text(tr("Hapus folder?")) }, text = { Text(tr("Isi folder akan dipindahkan ke Sampah selama 30 hari.")) }, confirmButton = { ConfirmButton(tr("Ya, hapus"), destructive = true) { deleteFolder = false; scope.launch { withContext(Dispatchers.IO) { repo.deleteFolder(folder) }; onChanged(); onBack() } } }, dismissButton = { CancelButton(tr("Tidak")) { deleteFolder = false } })
+    if (deleteFolder && folder != null) VaultDialog(onDismissRequest = { deleteFolder = false }, icon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) }, title = { Text(tr("Hapus folder?")) }, text = { Text(tr("Isi folder akan dipindahkan ke Sampah selama 30 hari.")) }, confirmButton = { ConfirmButton(tr("Ya, hapus"), destructive = true) { deleteFolder = false; trashFolders(repo, listOf(folder)) {
+            onChanged()
+            if (scope.isActive && !folder.exists()) onBack()
+        } } }, dismissButton = { CancelButton(tr("Tidak")) { deleteFolder = false } })
     if (sortSheet) SortSheet(
         current = sortSpec,
         onChange = { new ->
@@ -1257,7 +1257,7 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
                     ctx.getSharedPreferences("appearance", 0).edit().putBoolean("dark", it).apply()
                 }) })
             Text(tr("Keamanan"), color = Muted, fontWeight = FontWeight.SemiBold)
-            SettingCard(tr("Tangkap layar"), Icons.Default.Screenshot,
+            SettingCard(tr("Izinkan tangkap layar"), Icons.Default.Screenshot,
                 "Saat aktif, isi brankas yang terbuka bisa terlihat dalam rekaman dan pratinjau aplikasi terbaru.",
                 trailing = { Switch(allowCapture, onCheckedChange = { enabled ->
                     allowCapture = enabled
@@ -1321,27 +1321,56 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
 fun TrashScreen(repo: VaultRepository, onBack: () -> Unit, onChanged: () -> Unit) {
     var version by remember { mutableIntStateOf(0) }
     var pending by remember { mutableStateOf<List<VaultRepository.TrashedFile>>(emptyList()) }
-    var deleting by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    androidx.activity.compose.BackHandler(enabled = deleting) {}
+    val busy = Ops.running
     val selected = remember { mutableStateListOf<String>() }
-    val items by produceState(emptyList<VaultRepository.TrashedFile>(), version) {
+    var keepSelection by remember { mutableStateOf(false) }
+    val selecting = selected.isNotEmpty() || keepSelection
+    fun clearSelection() {
+        selected.clear()
+        keepSelection = false
+    }
+    androidx.activity.compose.BackHandler(enabled = selecting) { clearSelection() }
+    val items by produceState(emptyList<VaultRepository.TrashedFile>(), version, Ops.completed) {
         value = withContext(Dispatchers.IO) { repo.trashedFiles() }
     }
-    Scaffold(containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground, topBar = { TopAppBar(title = { Text(tr("Sampah")) }, navigationIcon = { IconButton(onBack) { Icon(Icons.Default.ArrowBack, null) } },
-        actions = {
-            if (deleting) {
-                CircularProgressIndicator(Modifier.size(24.dp))
-            } else if (selected.isEmpty() && items.isNotEmpty()) {
-                TextButton(onClick = { pending = items }) { Text(tr("Hapus semua"), color = MaterialTheme.colorScheme.error) }
-            } else if (selected.isNotEmpty()) {
-                TextButton(onClick = {
+    Scaffold(containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground, topBar = {
+        TopAppBar(title = {
+            Text(if (selecting) "${selected.size} ${tr("dipilih")}" else tr("Sampah"), maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }, navigationIcon = {
+            IconButton({ if (selecting) clearSelection() else onBack() }) {
+                Icon(if (selecting) Icons.Default.Close else Icons.Default.ArrowBack, tr("Kembali"))
+            }
+        }, actions = {
+            if (busy) {
+                IconButton(onClick = { Ops.showProgress() }) { CircularProgressIndicator(Modifier.size(24.dp)) }
+            } else if (selecting) {
+                val all = items.isNotEmpty() && selected.size == items.size
+                IconButton(onClick = {
+                    selected.clear()
+                    keepSelection = all
+                    if (!all) selected.addAll(items.map { it.file.absolutePath })
+                }) { ChecklistIcon(all) }
+                IconButton(enabled = selected.isNotEmpty(), onClick = {
                     val paths = selected.toSet()
-                    items.filter { it.file.absolutePath in paths }.forEach { repo.restore(it) }
-                    selected.clear(); version++; onChanged()
-                }) { Text("${tr("Pulihkan")} (${selected.size})") }
-                TextButton(onClick = { pending = items.filter { it.file.absolutePath in selected } }) { Text("${tr("Hapus")} (${selected.size})", color = MaterialTheme.colorScheme.error) }
+                    val targets = items.filter { it.file.absolutePath in paths }
+                    clearSelection()
+                    Ops.start("Memulihkan file", onDone = onChanged) { report ->
+                        var restored = 0
+                        targets.forEachIndexed { i, item ->
+                            kotlinx.coroutines.yield()
+                            if (repo.restore(item)) restored++
+                            report((i + 1f) / targets.size, "${i + 1} dari ${targets.size} · ${item.originalName}")
+                        }
+                        "$restored dari ${targets.size} file dipulihkan."
+                    }
+                }) { Icon(Icons.Default.Restore, tr("Pulihkan")) }
+                IconButton(enabled = selected.isNotEmpty(), onClick = {
+                    val paths = selected.toSet()
+                    pending = items.filter { it.file.absolutePath in paths }
+                }) { Icon(Icons.Default.Delete, tr("Hapus permanen"), tint = MaterialTheme.colorScheme.error) }
+            } else if (items.isNotEmpty()) {
+                TextButton(onClick = { pending = items }) { Text(tr("Hapus semua"), color = MaterialTheme.colorScheme.error) }
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)) }) { pad ->
@@ -1354,7 +1383,7 @@ fun TrashScreen(repo: VaultRepository, onBack: () -> Unit, onChanged: () -> Unit
             Row(
                 Modifier.fillMaxWidth()
                     .background(if (isSelected) Color(0x332F7BFF) else Color.Transparent)
-                    .clickable(enabled = !deleting) { if (isSelected) selected.remove(item.file.absolutePath) else selected.add(item.file.absolutePath) }
+                    .clickable(enabled = !busy) { if (isSelected) selected.remove(item.file.absolutePath) else selected.add(item.file.absolutePath) }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1367,7 +1396,7 @@ fun TrashScreen(repo: VaultRepository, onBack: () -> Unit, onChanged: () -> Unit
                     Text("Dihapus: " + java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(item.deletedAt)), color = Muted, fontSize = 12.sp)
                 }
                 if (isSelected) Icon(Icons.Default.CheckCircle, null, tint = Accent)
-                else IconButton(enabled = !deleting, onClick = { if (repo.restore(item)) { selected.remove(item.file.absolutePath); version++; onChanged() } }) {
+                else if (!selecting) IconButton(enabled = !busy, onClick = { if (repo.restore(item)) { selected.remove(item.file.absolutePath); version++; onChanged() } }) {
                     Icon(Icons.Default.Restore, tr("Pulihkan"), tint = Accent)
                 }
             }
@@ -1381,19 +1410,10 @@ fun TrashScreen(repo: VaultRepository, onBack: () -> Unit, onChanged: () -> Unit
             ConfirmButton(tr("Hapus permanen"), destructive = true) {
                 val targets = pending
                 pending = emptyList()
-                deleting = true
-                scope.launch {
-                    try {
-                        val failed = withContext(Dispatchers.IO) {
-                            targets.count { item -> !runCatching { repo.permanentlyDelete(item) }.getOrDefault(false) }
-                        }
-                        if (failed > 0) android.widget.Toast.makeText(context,
-                            "$failed file gagal dihapus.", android.widget.Toast.LENGTH_LONG).show()
-                    } finally {
-                        selected.clear()
-                        version++
-                        deleting = false
-                    }
+                if (Ops.running) Ops.showProgress() else {
+                    clearSelection()
+                    deleteBatch(targets, "Menghapus permanen", { it.originalName },
+                        repo::permanentlyDelete, onChanged)
                 }
             }
         },
