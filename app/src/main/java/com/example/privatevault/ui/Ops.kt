@@ -235,7 +235,7 @@ fun OpsHost(ops: TransferOps = Ops) {
         VaultDialog(onDismissRequest = {}, title = {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(tr(title), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-                IconButton(onClick = { ops.hideProgress() }) { Icon(Icons.Default.Close, "Sembunyikan") }
+                IconButton(onClick = { ops.hideProgress() }) { Icon(Icons.Default.Close, tr("Sembunyikan")) }
             }
         },
             text = {
