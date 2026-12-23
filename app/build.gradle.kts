@@ -58,8 +58,26 @@ val launcherResources = layout.buildDirectory.dir("generated/dhikaRes")
 val prepareLauncher = tasks.register("prepareLauncher") {
     val artwork = file("launcher.b64")
     inputs.file(artwork)
+    // Only the launcher has extra breathing room. In-app artwork keeps its size.
+    val adaptive = """
+        <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+            <background android:drawable="@color/launcher_ink"/>
+            <foreground>
+                <inset android:drawable="@drawable/dhika_holiday" android:inset="25%"/>
+            </foreground>
+        </adaptive-icon>
+    """.trimIndent()
+    inputs.property("adaptive", adaptive)
     outputs.dir(launcherResources)
     doLast {
+        launcherResources.get().file("mipmap-anydpi-v26/dhika_launcher.xml").asFile.apply {
+            parentFile.mkdirs()
+            writeText(adaptive)
+        }
+        launcherResources.get().file("values/launcher.xml").asFile.apply {
+            parentFile.mkdirs()
+            writeText("""<resources><color name="launcher_ink">#0F131E</color></resources>""")
+        }
         launcherResources.get().file("drawable-xxxhdpi/dhika_holiday.webp").asFile.apply {
             parentFile.mkdirs()
             writeBytes(Base64.getMimeDecoder().decode(artwork.readText()))
