@@ -122,8 +122,7 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
     Surface(modifier = Modifier.navigationBarsPadding().padding(horizontal = 10.dp, vertical = 10.dp)
         .then(frost.bounds)
         .then(if (nightMode) Modifier.shadow(7.dp, CircleShape) else Modifier).background(glass, CircleShape)
-        .border(rimWidth, if (nightMode) Brush.verticalGradient(listOf(
-            Color.White.copy(.9f), Color.White.copy(.32f), Accent.copy(.38f))) else dayGlassRim, CircleShape),
+        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.9f), Color.White.copy(.32f), Accent.copy(.38f))), CircleShape),
         shape = CircleShape, color = Color.Transparent) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 9.dp).selectableGroup(),
             verticalAlignment = Alignment.CenterVertically) {
@@ -166,7 +165,6 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                     }
                 }
                 val highlight = Accent
-                val dark = nightMode
                 Column(Modifier.weight(1f).clip(CircleShape).drawBehind {
                     val phase = if (active && pulse == 0) 1f else spread.value
                     val width = (size.width - 4.dp.toPx()).coerceAtLeast(0f) * phase
@@ -180,12 +178,9 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                             Color.White.copy(.44f * power), highlight.copy(.12f * power),
                             highlight.copy(.24f * power), Color.White.copy(.16f * power)
                         )), origin, area, radius)
-                        val edge = if (dark) listOf(Color.White.copy(.8f * power),
-                            highlight.copy(.26f * power), Color.White.copy(.38f * power))
-                        else listOf(highlight.copy(.65f * power), highlight.copy(.48f * power),
-                            highlight.copy(.80f * power))
-                        drawRoundRect(Brush.verticalGradient(edge), origin, area, radius,
-                            style = androidx.compose.ui.graphics.drawscope.Stroke((if (dark) 1.dp else 1.25.dp).toPx()))
+                        drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(.8f * power),
+                            highlight.copy(.26f * power), Color.White.copy(.38f * power))),
+                            origin, area, radius, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
                     }
                 }.selectable(active, interactionSource = remember { MutableInteractionSource() },
                     indication = null, role = Role.Tab) { pulse++; if (!active) select(page) }
