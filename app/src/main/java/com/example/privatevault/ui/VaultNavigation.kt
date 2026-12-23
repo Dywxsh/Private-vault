@@ -57,6 +57,12 @@ private val destinations = listOf(
 internal class DockFrost(val source: Modifier, val bounds: Modifier, val supported: Boolean, val clear: () -> Unit = {})
 internal val LocalProgressGlass = staticCompositionLocalOf<DockFrost?> { null }
 
+// The light sky and card can be nearly white. Keep the lower rim visible against both.
+private val dayGlassRim get() = Brush.verticalGradient(listOf(
+    Color(0x99557792), Color(0xAA467599), Color(0xBF305E81)
+))
+private val rimWidth get() = if (nightMode) 1.dp else 1.25.dp
+
 internal val glassTint get() = Card.copy(if (android.os.Build.VERSION.SDK_INT < 31) .92f else if (nightMode) .74f else .70f)
 internal val glassBrush get() = Brush.verticalGradient(listOf(
     glassTint, Card2.copy(if (android.os.Build.VERSION.SDK_INT < 31) .85f else .53f), glassTint
@@ -116,7 +122,8 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
     Surface(modifier = Modifier.navigationBarsPadding().padding(horizontal = 10.dp, vertical = 10.dp)
         .then(frost.bounds)
         .then(if (nightMode) Modifier.shadow(7.dp, CircleShape) else Modifier).background(glass, CircleShape)
-        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.9f), Color.White.copy(.32f), Accent.copy(.38f))), CircleShape),
+        .border(rimWidth, if (nightMode) Brush.verticalGradient(listOf(
+            Color.White.copy(.9f), Color.White.copy(.32f), Accent.copy(.38f))) else dayGlassRim, CircleShape),
         shape = CircleShape, color = Color.Transparent) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 9.dp).selectableGroup(),
             verticalAlignment = Alignment.CenterVertically) {
@@ -159,6 +166,7 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                     }
                 }
                 val highlight = Accent
+                val dark = nightMode
                 Column(Modifier.weight(1f).clip(CircleShape).drawBehind {
                     val phase = if (active && pulse == 0) 1f else spread.value
                     val width = (size.width - 4.dp.toPx()).coerceAtLeast(0f) * phase
@@ -172,9 +180,12 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                             Color.White.copy(.44f * power), highlight.copy(.12f * power),
                             highlight.copy(.24f * power), Color.White.copy(.16f * power)
                         )), origin, area, radius)
-                        drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(.8f * power),
-                            highlight.copy(.26f * power), Color.White.copy(.38f * power))),
-                            origin, area, radius, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                        val edge = if (dark) listOf(Color.White.copy(.8f * power),
+                            highlight.copy(.26f * power), Color.White.copy(.38f * power))
+                        else listOf(highlight.copy(.65f * power), highlight.copy(.48f * power),
+                            highlight.copy(.80f * power))
+                        drawRoundRect(Brush.verticalGradient(edge), origin, area, radius,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke((if (dark) 1.dp else 1.25.dp).toPx()))
                     }
                 }.selectable(active, interactionSource = remember { MutableInteractionSource() },
                     indication = null, role = Role.Tab) { pulse++; if (!active) select(page) }
@@ -212,6 +223,6 @@ internal fun Modifier.dockGlass(selected: Boolean = false): Modifier {
         .background(Brush.verticalGradient(listOf(
             Color.White.copy(if (nightMode) .14f else .48f), tint.copy(.12f),
             tint.copy(if (selected) .32f else .16f), Color.White.copy(.10f))))
-        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.78f),
-            Accent.copy(if (selected) .54f else .25f), Color.White.copy(.38f))), CircleShape)
+        .border(rimWidth, if (nightMode) Brush.verticalGradient(listOf(Color.White.copy(.78f),
+            Accent.copy(if (selected) .54f else .25f), Color.White.copy(.38f))) else dayGlassRim, CircleShape)
 }
