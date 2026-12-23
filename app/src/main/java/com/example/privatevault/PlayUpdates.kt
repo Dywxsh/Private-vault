@@ -1,5 +1,7 @@
 package com.example.privatevault
 
+import com.example.privatevault.ui.tr
+
 import android.app.Activity
 import android.content.Context
 import android.os.Build
@@ -42,10 +44,10 @@ internal fun PlayUpdates(activity: Activity, manualRequest: Int) {
                             info.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE)))) {
                     offered = true
                     runCatching { manager.startUpdateFlowForResult(info, launcher, AppUpdateOptions.newBuilder(AppUpdateType.IMMEDIATE).build()) }
-                        .onFailure { Toast.makeText(activity, "Pembaruan tidak dapat dibuka.", Toast.LENGTH_LONG).show() }
+                        .onFailure { Toast.makeText(activity, tr("Pembaruan tidak dapat dibuka."), Toast.LENGTH_LONG).show() }
                 } else if (!offered && manualRequest > 0) {
                     offered = true
-                    Toast.makeText(activity, if (info == null) "Google Play tidak dapat diperiksa." else "Tidak ada pembaruan langsung yang tersedia.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(activity, if (info == null) tr("Google Play tidak dapat diperiksa.") else tr("Tidak ada pembaruan langsung yang tersedia."), Toast.LENGTH_LONG).show()
                 }
             }
         }
