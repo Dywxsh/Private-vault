@@ -102,8 +102,8 @@ internal fun LanguagePicker(onCancel: (() -> Unit)? = null, done: () -> Unit) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Image(painterResource(com.example.privatevault.R.drawable.dhika_holiday), null,
-                            Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)))
+                        Image(painterResource(com.example.privatevault.R.drawable.vault_mark), null,
+                            Modifier.size(60.dp))
                         Text(tr("Selamat datang", selected), style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         Text(tr("Pilih bahasa", selected), color = Muted, style = MaterialTheme.typography.bodyMedium)
