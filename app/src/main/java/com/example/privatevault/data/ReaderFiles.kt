@@ -31,8 +31,8 @@ internal fun convertCbr(source: File, cache: File, firstOnly: Boolean = false,
                     val entry = Archive.readNextHeader(reader)
                     if (entry == 0L) break
                     require(++entries <= 4000 && !ArchiveEntry.isEncrypted(entry))
-                    val name = (ArchiveEntry.pathnameUtf8(entry) ?: ArchiveEntry.pathname(entry))
-                        ?.toString(Charsets.UTF_8)?.replace('\\', '/') ?: continue
+                    val name = (ArchiveEntry.pathnameUtf8(entry) ?: ArchiveEntry.pathname(entry)?.toString(Charsets.UTF_8))
+                        ?.replace('\\', '/') ?: continue
                     if (ArchiveEntry.filetype(entry) != ArchiveEntry.AE_IFREG ||
                         name.startsWith('/') || ".." in name.split('/') || !ComicPages.isPage(ZipEntry(name))) continue
                     require(ArchiveEntry.size(entry) in 1L..67108864L)
