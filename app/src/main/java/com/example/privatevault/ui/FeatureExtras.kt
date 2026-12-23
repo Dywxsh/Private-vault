@@ -4,7 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -20,7 +20,7 @@ internal fun FeatureNotes() {
     var show by remember { mutableStateOf(!prefs.getBoolean(key, false)) }
     val close = { prefs.edit().putBoolean(key, true).apply(); show = false }
     if (show) VaultDialog(close, title = { Text("Yang baru di Astra Vault") },
-        text = { Text("• Cari file dengan tag yang bisa ditambahkan sekaligus.\n• Geser folder ke kanan di Lihat semua untuk mengedit atau menghapus.\n• Buka gambar dan CBZ dari galeri tanpa membuka brankas.\n• Pantau progres impor, ekspor, dan pemulihan.\n• Unduh dan verifikasi pembaruan langsung di aplikasi.") },
+        text = { Text("• Cari file dengan tag yang bisa ditambahkan sekaligus.\n• Geser folder ke kanan di Lihat semua untuk mengedit atau menghapus.\n• Buka gambar, video, komik, dan PDF dari galeri tanpa membuka brankas.\n• Pantau progres impor, ekspor, dan pemulihan.\n• Unduh dan verifikasi pembaruan langsung di aplikasi.") },
         confirmButton = { ConfirmButton("Mengerti", onClick = close) })
 }
 
@@ -34,10 +34,18 @@ internal fun SupportLinks() {
             android.widget.Toast.makeText(ctx, "Tidak ada aplikasi untuk membuka tautan.", 0).show()
         }
     }
-    TextButton(onClick = { open = true }) { Text("Dukungan") }
+    Button(onClick = { open = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)) {
+        Icon(Icons.Default.VolunteerActivism, null)
+        Spacer(Modifier.width(12.dp))
+        Text("Dukung Astra Vault", Modifier.weight(1f))
+        Icon(Icons.Default.ChevronRight, null)
+    }
     if (open) VaultDialog({ open = false }, title = { Text("Dukungan") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ActionRow(Icons.Default.Language, "Donasi · SociaBuzz") { visit("https://sociabuzz.com/dywxsh") }
+            Text("Bantu pengembangan fitur baru atau bagikan masukanmu.", color = Muted)
+            ActionRow(Icons.Default.Favorite, "Traktir lewat SociaBuzz") { visit("https://sociabuzz.com/dywxsh") }
+            ActionRow(Icons.Default.Feedback, "Saran dan laporan masalah") { visit("https://github.com/Dywxsh/Private-vault/issues") }
             ActionRow(Icons.Default.Language, "Situs resmi Astra Vault") { visit("https://astravault.spiffychili128.chatgpt.site/#atas") }
         }
     }, confirmButton = { CancelButton("Tutup") { open = false } })
