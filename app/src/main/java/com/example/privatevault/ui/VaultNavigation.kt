@@ -137,7 +137,7 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                                     Color(0xFF1386DD), Color(0xFF074BA4))), CircleShape)
                                 .border(1.dp, Color(0x88E1FAFF), CircleShape)) {
                                 Icon(Icons.Default.Add, null, Modifier.offset(y = 2.dp).size(32.dp), tint = Color(0x99002F70))
-                                Icon(Icons.Default.Add, "Tambah file", Modifier.size(32.dp), tint = Color.White)
+                                Icon(Icons.Default.Add, tr("Tambah file"), Modifier.size(32.dp), tint = Color.White)
                             }
                         } else {
                             IconButton(onClick = { holiday = true }, modifier = Modifier.size(50.dp)
@@ -145,7 +145,7 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                                     Color(0xFF376CF7), Color(0xFF102852))), CircleShape)
                                 .border(1.dp, Color.White.copy(.85f), CircleShape)) {
                                 androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(
-                                    com.example.privatevault.R.drawable.vault_mark), "Buka sambutan liburan", Modifier.size(36.dp))
+                                    com.example.privatevault.R.drawable.vault_mark), tr("Buka sambutan liburan"), Modifier.size(36.dp))
                             }
                         }
                     }
