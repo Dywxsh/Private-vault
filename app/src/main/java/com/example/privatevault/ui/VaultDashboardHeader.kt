@@ -40,7 +40,7 @@ internal fun VaultDashboardHeader(
                 .background(Brush.linearGradient(if (nightMode) listOf(Card2, Card, Bg) else listOf(Color(0xFFD3EEFE), Color(0xFFE4F5FF), Color(0xFFF7FCFF))))
         ) {
             if (background != null) {
-                CardPhoto(background, Modifier.matchParentSize().then(searchGlass.source).blur(2.dp))
+                CardPhoto(background, Modifier.matchParentSize().then(searchGlass.source))
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x18FFFFFF), Color(0x440A2638)))))
             }
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
