@@ -1,6 +1,7 @@
 package com.example.privatevault.ui
 
 import android.app.Activity
+import androidx.compose.foundation.selection.toggleable
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -76,6 +77,8 @@ class TransferOps {
                 block { p, d -> progress = p.coerceIn(0f, 1f); detail = d }
             } catch (e: CancellationException) {
                 "Dibatalkan."
+            } catch (e: com.example.privatevault.data.WrongBackupPasswordException) {
+                "Gagal: password yang kamu masukan salah"
             } catch (e: Exception) {
                 "Gagal: ${e.message ?: e.javaClass.simpleName}"
             }
@@ -129,9 +132,14 @@ fun rememberExportUi(repo: VaultRepository, onChanged: () -> Unit = {}, onStarte
             title = { Text("Ekspor ke Downloads") },
             text = { Column {
                 Text("${files.size} file akan disalin ke Downloads/Dhika App dan dapat dilihat di luar brankas.")
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(move, { move = it })
-                    Text("Pindahkan dan hapus dari brankas setelah berhasil")
+                Spacer(Modifier.height(14.dp))
+                Row(Modifier.fillMaxWidth().toggleable(move, role = androidx.compose.ui.semantics.Role.Checkbox,
+                    onValueChange = { move = it }).padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(move, null)
+                    Text("Hapus dari brankas setelah berhasil disalin", Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium)
                 }
             } },
             confirmButton = {
@@ -206,7 +214,7 @@ fun OpsHost(ops: TransferOps = Ops) {
     } else if (title != null) {
         ProgressChip("$title · ${ops.detail}", ops.progress) { ops.showProgress() }
     } else if (result != null) {
-        VaultDialog(onDismissRequest = { ops.result = null }, title = { Text(tr("Selesai")) }, text = { Text(result, color = MaterialTheme.colorScheme.onSurface) },
+        VaultDialog(onDismissRequest = { ops.result = null }, title = { Text(if (result.startsWith("Gagal")) "Gagal" else tr("Selesai")) }, text = { Text(result, color = MaterialTheme.colorScheme.onSurface) },
             confirmButton = {
                 ConfirmButton("OK") { ops.result = null }
             })
@@ -298,7 +306,29 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
         val pw = pendingPw; pendingPw = null
         if (uri != null && pw != null) runBackup(uri, pw)
     }
-    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) restoreUri = uri }
+    val scope = rememberCoroutineScope()
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        ExternalFlow.active = false
+        if (uri != null) scope.launch {
+            val problem = withContext(Dispatchers.IO) {
+                try {
+                    val name = app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                        null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+                    when {
+                        name?.endsWith(".dhikabak", ignoreCase = true) != true -> "Pilih file dengan ekstensi .dhikabak."
+                        app.contentResolver.openInputStream(uri)?.use {
+                            val bytes = ByteArray(8)
+                            java.io.DataInputStream(it).readFully(bytes)
+                            bytes.contentEquals("DHIKABK1".toByteArray(Charsets.US_ASCII))
+                        } != true -> "Isi file bukan backup Dhika App."
+                        else -> null
+                    }
+                } catch (_: Exception) { "Backup tidak lengkap atau tidak dapat dibaca." }
+            }
+            if (problem == null) restoreUri = uri
+            else android.widget.Toast.makeText(app, problem, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
 
     if (backupDlg) PasswordDialog(if (folders == null) "Buat Backup" else "Backup folder terpilih",
         if (folders == null) "Simpan sebagai file baru di perangkat atau pilih Drive jika tersedia. Simpan password untuk pemulihan."
