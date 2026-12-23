@@ -1,5 +1,7 @@
 package com.example.privatevault
 
+import com.example.privatevault.ui.tr
+
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -115,22 +117,22 @@ fun UpdatePrompt(ctx: Context, release: AppUpdate?, close: () -> Unit) {
     var verified by remember { mutableStateOf<File?>(null) }
     var error by remember { mutableStateOf("") }
     fun open(intent: Intent) {
-        try { ctx.startActivity(intent) } catch (_: Exception) { error = "Tidak dapat membuka tindakan ini." }
+        try { ctx.startActivity(intent) } catch (_: Exception) { error = tr("Tidak dapat membuka tindakan ini.") }
     }
-    VaultDialog(onDismissRequest = close, title = { Text(release?.let { "Astra Vault v${it.versionName}" } ?: "Gagal memeriksa versi") },
+    VaultDialog(onDismissRequest = close, title = { Text(release?.let { "Astra Vault v${it.versionName}" } ?: tr("Gagal memeriksa versi")) },
         text = {
             Column(Modifier.heightIn(max = 290.dp).verticalScroll(rememberScrollState())) {
-                Text(release?.notes?.ifBlank { "Catatan rilis tersedia di situs Astra Vault." } ?: "Periksa koneksi atau buka situs resmi.")
+                Text(release?.notes?.ifBlank { tr("Catatan rilis tersedia di situs Astra Vault.") } ?: tr("Periksa koneksi atau buka situs resmi."))
                 val (done, total) = progress
                 if (total > 0) {
                     LinearProgressIndicator(progress = { done.toFloat() / total }, modifier = Modifier.fillMaxWidth())
                     Text("%d%% · %.1f / %.1f MB".format(done * 100 / total, done / 1e6, total / 1e6))
                 } else if (busy) CircularProgressIndicator()
-                if (verified != null) Text("SHA-256 dan tanda tangan terverifikasi.")
+                if (verified != null) Text(tr("SHA-256 dan tanda tangan terverifikasi."))
                 if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://astravault.spiffychili128.chatgpt.site/#instalasi"))) }) { Text("Situs Astra Vault") }
+                TextButton(onClick = { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://astravault.spiffychili128.chatgpt.site/#instalasi"))) }) { Text(tr("Situs Astra Vault")) }
             }
-        }, dismissButton = { TextButton(onClick = close) { Text(if (busy) "Batalkan" else "Tutup") } },
+        }, dismissButton = { TextButton(onClick = close) { Text(if (busy) tr("Batalkan") else tr("Tutup")) } },
         confirmButton = {
             if (release != null) Button(enabled = !busy, onClick = {
                 val file = verified
@@ -142,17 +144,17 @@ fun UpdatePrompt(ctx: Context, release: AppUpdate?, close: () -> Unit) {
                         try {
                             verified = AppUpdater.download(ctx, release) { done, total -> progress = done to total }
                         } catch (e: CancellationException) { throw e }
-                        catch (_: Exception) { error = "Unduhan atau verifikasi gagal. Coba lagi." }
+                        catch (_: Exception) { error = tr("Unduhan atau verifikasi gagal. Coba lagi.") }
                         finally { busy = false }
                     }
                 } else if (!ctx.packageManager.canRequestPackageInstalls()) {
-                    error = "Izinkan instalasi, lalu ketuk Instal sekarang lagi."
+                    error = tr("Izinkan instalasi, lalu ketuk Instal sekarang lagi.")
                     open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")))
                 } else {
                     val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".updates", file)
                     open(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
                 }
-            }) { Text(if (verified != null) "Instal sekarang" else "Unduh APK") }
+            }) { Text(if (verified != null) tr("Instal sekarang") else tr("Unduh APK")) }
         })
 }
