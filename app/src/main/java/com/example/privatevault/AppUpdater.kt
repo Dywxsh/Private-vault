@@ -33,7 +33,7 @@ object AppUpdater {
         try {
             http.connectTimeout = 15000
             http.readTimeout = 30000
-            http.setRequestProperty("User-Agent", "DhikaApp-Android")
+            http.setRequestProperty("User-Agent", "AstraVault-Android")
             http.useCaches = false
             require(http.responseCode == 200 && http.url.protocol == "https")
             return read(http)
@@ -117,10 +117,10 @@ fun UpdatePrompt(ctx: Context, release: AppUpdate?, close: () -> Unit) {
     fun open(intent: Intent) {
         try { ctx.startActivity(intent) } catch (_: Exception) { error = "Tidak dapat membuka tindakan ini." }
     }
-    VaultDialog(onDismissRequest = close, title = { Text(release?.let { "Dhika App v${it.versionName}" } ?: "Gagal memeriksa versi") },
+    VaultDialog(onDismissRequest = close, title = { Text(release?.let { "Astra Vault v${it.versionName}" } ?: "Gagal memeriksa versi") },
         text = {
             Column(Modifier.heightIn(max = 290.dp).verticalScroll(rememberScrollState())) {
-                Text(release?.notes?.ifBlank { "Catatan rilis tersedia di situs Dhika App." } ?: "Periksa koneksi atau buka situs resmi.")
+                Text(release?.notes?.ifBlank { "Catatan rilis tersedia di situs Astra Vault." } ?: "Periksa koneksi atau buka situs resmi.")
                 val (done, total) = progress
                 if (total > 0) {
                     LinearProgressIndicator(progress = { done.toFloat() / total }, modifier = Modifier.fillMaxWidth())
@@ -128,7 +128,7 @@ fun UpdatePrompt(ctx: Context, release: AppUpdate?, close: () -> Unit) {
                 } else if (busy) CircularProgressIndicator()
                 if (verified != null) Text("SHA-256 dan tanda tangan terverifikasi.")
                 if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://dhikaapp.spiffychili128.chatgpt.site/#instalasi"))) }) { Text("Situs Dhika App") }
+                TextButton(onClick = { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://astravault.spiffychili128.chatgpt.site/#instalasi"))) }) { Text("Situs Astra Vault") }
             }
         }, dismissButton = { TextButton(onClick = close) { Text(if (busy) "Batalkan" else "Tutup") } },
         confirmButton = {
