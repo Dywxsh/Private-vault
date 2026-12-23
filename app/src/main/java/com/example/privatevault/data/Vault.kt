@@ -126,7 +126,7 @@ class VaultRepository(private val ctx: Context) {
         }
     private fun decryptTo(src: File, dest: File) { enc(src).openFileInput().use { i -> dest.outputStream().use { i.copyTo(it) } } }
     private fun thumbFile(f: File) = File(File(f.parentFile, ".thumbs").apply { mkdirs() }, f.name + ".jpg")
-    private fun noneMarker(f: File) = File(File(f.parentFile, ".thumbs").apply { mkdirs() }, f.name + ".none")
+    private fun noneMarker(f: File) = File(File(f.parentFile, ".thumbs").apply { mkdirs() }, f.name + if (f.extension.equals("cbz", true)) ".v3.none" else ".none")
     private fun coverKey(f: File) = "cover:" + (f.parentFile?.name ?: "") + "/" + f.name
     /** Halaman CBZ yang dipilih pengguna sebagai sampul, atau null bila memakai sampul otomatis. */
     fun coverOf(f: VaultFile): String? = prefs.getString(coverKey(f.file), null)
@@ -151,13 +151,12 @@ class VaultRepository(private val ctx: Context) {
     }
     fun createFolder(name: String): Boolean {
         val safe = safeFolderName(name) ?: return false
-        return File(root, safe).mkdirs()
+        return unique(root, safe, directory = true).mkdir()
     }
     fun renameFolder(f: File, name: String): Boolean {
         val safe = safeFolderName(name) ?: return false
         if (f.parentFile != root || !f.isDirectory || safe == f.name) return false
-        val target = File(root, safe)
-        if (target.exists()) return false
+        val target = unique(root, safe, directory = true)
         val oldPrefix = f.absolutePath + File.separator
         if (!f.renameTo(target)) return false
         labels.all.keys.filter { it.startsWith(oldPrefix) }.forEach { relocateTags(File(it), File(target, it.removePrefix(oldPrefix))) }
@@ -167,12 +166,29 @@ class VaultRepository(private val ctx: Context) {
             val updated = favs.map { if (it.startsWith(oldPrefix)) target.absolutePath + File.separator + it.removePrefix(oldPrefix) else it }.toSet()
             prefs.edit { putStringSet("fav", updated) }
         }
+        prefs.getString("folder-cover:" + f.name, null)?.let { cover ->
+            prefs.edit { remove("folder-cover:" + f.name); putString("folder-cover:" + target.name, cover) }
+        }
         thumbMem.evictAll()
         return true
     }
+
+    fun folderCover(dir: File, files: List<VaultFile>): VaultFile? {
+        val saved = prefs.getString("folder-cover:" + dir.name, null)
+        return files.firstOrNull { it.name == saved && it.type == MediaType.PHOTO }
+            ?: files.firstOrNull { it.type != MediaType.COMIC } ?: files.firstOrNull()
+    }
+
+    fun chooseFolderCover(dir: File, photo: VaultFile) {
+        if (dir.parentFile == root && photo.file.parentFile == dir && photo.type == MediaType.PHOTO)
+            prefs.edit { putString("folder-cover:" + dir.name, photo.name) }
+    }
+
     fun deleteFolder(f: File): Boolean {
         if (f.parentFile != root || !f.isDirectory || f.name == ".trash") return false
         files(f).forEach(::delete)
+        if (files(f).isNotEmpty()) return false
+        prefs.edit { remove("folder-cover:" + f.name) }
         return f.deleteRecursively()
     }
 
@@ -377,7 +393,20 @@ class VaultRepository(private val ctx: Context) {
         if (folder != root && folder.parentFile != root) return false
         if (!folder.isDirectory) return false
         val dest = unique(folder, originalName)
-        if (!item.file.renameTo(dest)) return false
+        // EncryptedFile authenticates the original basename. Restore under it before
+        // re-encrypting a conflicting name so neither copy becomes unreadable.
+        if (dest.name == originalName) {
+            if (!item.file.renameTo(dest)) return false
+        } else {
+            val stage = File(trashDir, ".restore-" + System.nanoTime())
+            if (!stage.mkdir()) return false
+            val source = File(stage, originalName)
+            try {
+                item.file.copyTo(source)
+                if (!reencryptFile(source, dest)) return false
+                if (!item.file.delete()) { dest.delete(); return false }
+            } finally { stage.deleteRecursively() }
+        }
         relocateTags(item.file, dest)
         val oldThumb = File(trashDir, item.file.name + ".thumb")
         if (oldThumb.isFile && reencryptFile(oldThumb, thumbFile(dest))) oldThumb.delete()
@@ -522,23 +551,12 @@ class VaultRepository(private val ctx: Context) {
             ZipFile(plain).use { zip ->
                 val entry = zip.getEntry(entryName) ?: return false
                 if (entry.isDirectory) return false
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                zip.getInputStream(entry).use { BitmapFactory.decodeStream(it, null, bounds) }
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
-                var sample = 1
-                val longest = maxOf(bounds.outWidth, bounds.outHeight)
-                while (longest / (sample * 2) >= 512) sample *= 2
-                zip.getInputStream(entry).use { input ->
-                    BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply {
-                        inSampleSize = sample
-                        inPreferredConfig = Bitmap.Config.RGB_565
-                    })
-                }
+                comicFrame(zip, entry)
             }
         } catch (_: Exception) { null } finally { plain.delete() } ?: return false
         val temp = File(cache, "cbz_cover_${System.nanoTime()}.jpg")
         val target = thumbFile(f.file)
-        val staged = File(target.parentFile, ".${target.name}.${System.nanoTime()}.new")
+        val staged = File(File(target.parentFile, ".tmp-" + System.nanoTime()).apply { mkdirs() }, target.name)
         val backup = File(target.parentFile, ".${target.name}.${System.nanoTime()}.bak")
         return try {
             temp.outputStream().use { out ->
@@ -566,7 +584,7 @@ class VaultRepository(private val ctx: Context) {
         } catch (_: Exception) {
             if (!target.exists() && backup.exists()) backup.renameTo(target)
             false
-        } finally { temp.delete(); staged.delete(); backup.delete(); thumb.recycle() }
+        } finally { temp.delete(); staged.delete(); staged.parentFile?.delete(); backup.delete(); thumb.recycle() }
     }
 
     fun thumbRevision(f: VaultFile): Long = thumbFile(f.file).lastModified()
@@ -594,7 +612,7 @@ class VaultRepository(private val ctx: Context) {
             if (bitmap == null) runCatching { noneMarker(f.file).writeText("x") }
             if (bitmap != null) {
                 val encoded = File(cache, "thumb_out_${System.nanoTime()}.jpg")
-                val staged = File(tf.parentFile, ".${tf.name}.${System.nanoTime()}.new")
+                val staged = File(File(tf.parentFile, ".tmp-" + System.nanoTime()).apply { mkdirs() }, tf.name)
                 try {
                     encoded.outputStream().use { out ->
                         if (!bitmap!!.compress(Bitmap.CompressFormat.JPEG, 80, out)) throw IOException("Gagal membuat thumbnail")
@@ -604,7 +622,7 @@ class VaultRepository(private val ctx: Context) {
                     if (!staged.renameTo(tf)) throw IOException("Gagal menyimpan thumbnail")
                     tf.setLastModified(System.currentTimeMillis())
                     thumbMem.put(key, bitmap!!)
-                } finally { encoded.delete(); staged.delete() }
+                } finally { encoded.delete(); staged.delete(); staged.parentFile?.delete() }
             }
         } catch (_: Exception) {
             // File tetap dapat dibuka walau format sumber tidak menyediakan frame thumbnail.
@@ -701,15 +719,33 @@ class VaultRepository(private val ctx: Context) {
     }
 
     /** Sampul CBZ: pilihan pengguna dulu; jika tidak ada, kandidat otomatis pertama yang bukan halaman kosong. */
+    private fun comicFrame(zip: ZipFile, entry: java.util.zip.ZipEntry): Bitmap? {
+        if (entry.size !in 1L..67108864L) return null
+        if (Build.VERSION.SDK_INT >= 28 && (entry.name.endsWith(".webp", true) || entry.name.endsWith(".gif", true))) {
+            // Decode just the poster frame, never start an animation in a thumbnail.
+            val temp = File.createTempFile("poster", ".img", cache)
+            try {
+                zip.getInputStream(entry).use { input -> temp.outputStream().use { input.copyTo(it) } }
+                return android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(temp)) { decoder, info, _ ->
+                    val edge = maxOf(info.size.width, info.size.height)
+                    decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.setTargetSampleSize((edge / 384).coerceAtLeast(1))
+                }
+            } catch (_: Exception) { return null }
+            finally { temp.delete() }
+        }
+        return sampled { zip.getInputStream(entry) }
+    }
+
     private fun comicThumb(z: ZipFile, coverEntry: String?): Bitmap? {
         if (coverEntry != null) {
-            val chosen = z.getEntry(coverEntry)?.let { e -> sampled { z.getInputStream(e) } }
+            val chosen = z.getEntry(coverEntry)?.let { e -> comicFrame(z, e) }
             if (chosen != null) return chosen
         }
         var fallback: Bitmap? = null
-        for (name in ComicPages.coverCandidates(ComicPages.pages(z))) {
+        for (name in ComicPages.coverCandidates(ComicPages.pages(z)).distinct().take(4)) {
             val entry = z.getEntry(name) ?: continue
-            val bmp = sampled { z.getInputStream(entry) } ?: continue
+            val bmp = comicFrame(z, entry) ?: continue
             if (bmp.width >= 120 && bmp.height >= 120 && !looksBlank(bmp)) {
                 fallback?.recycle()
                 return bmp
@@ -951,7 +987,7 @@ class VaultRepository(private val ctx: Context) {
     private fun hasMatchingCopy(dir: File, name: String, plain: File, check: () -> Unit): Boolean {
         val original = File(dir, name)
         if (!original.isFile) return false
-        val prefix = original.nameWithoutExtension + "_"
+        val prefix = original.nameWithoutExtension
         val suffix = "." + original.extension
         fun digest(input: InputStream): ByteArray = input.use {
             val hash = MessageDigest.getInstance("SHA-256")
@@ -975,16 +1011,22 @@ class VaultRepository(private val ctx: Context) {
         if (same(original)) return true
         return dir.listFiles().orEmpty().any { candidate ->
             val n = candidate.name
+            val middle = n.removePrefix(prefix).removeSuffix(suffix)
             n.startsWith(prefix) && n.endsWith(suffix) &&
-                n.removePrefix(prefix).removeSuffix(suffix).toIntOrNull() != null &&
+                (middle.startsWith("_") && middle.drop(1).toIntOrNull() != null ||
+                 middle.startsWith(" (") && middle.endsWith(")") && middle.drop(2).dropLast(1).toIntOrNull() != null) &&
                 candidate.isFile && same(candidate)
         }
     }
 
-    private fun unique(dir: File, name: String): File {
-        var f = File(dir, name); var i = 1
-        while (f.exists()) { f = File(dir, "${name.substringBeforeLast('.')}_${i++}.${name.substringAfterLast('.')}") }
-        return f
+    private fun unique(dir: File, name: String, directory: Boolean = false): File {
+        val dot = if (directory) -1 else name.lastIndexOf('.')
+        val base = if (dot > 0) name.take(dot) else name
+        val extension = name.removePrefix(base)
+        var candidate = File(dir, name)
+        var index = 1
+        while (candidate.exists()) candidate = File(dir, "$base (${index++})$extension")
+        return candidate
     }
 }
 
