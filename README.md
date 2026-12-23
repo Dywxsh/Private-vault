@@ -1,23 +1,21 @@
 <div align="center">
-  <img src="branding/dhika.svg" width="300" alt="Dhika App">
-  <p><strong>File pribadi, satu brankas.</strong><br>Foto, video, dan komik CBZ tersimpan terenkripsi di perangkat Android kamu.</p>
+  <img src="branding/dhika.svg" width="88" height="88" alt="">
+  <h1>Dhika App</h1>
+  <p>Brankas pribadi untuk foto, video, dan komik CBZ di Android.</p>
   <p>
     <a href="https://github.com/ardhikarijal-source/Private-vault/releases/latest"><img src="https://img.shields.io/github/v/release/ardhikarijal-source/Private-vault?label=Rilis&amp;color=65F4C4&amp;style=flat-square&amp;labelColor=102538" alt="Rilis stabil terbaru"></a>
     <img src="https://img.shields.io/badge/Android-8.0%2B-8CDAFF?style=flat-square&amp;labelColor=102538" alt="Android 8.0 atau lebih baru">
     <img src="https://img.shields.io/badge/Enkripsi-AES--256-65F4C4?style=flat-square&amp;labelColor=102538" alt="Enkripsi AES-256">
   </p>
   <a href="https://github.com/ardhikarijal-source/Private-vault/releases/latest"><img src="https://img.shields.io/badge/Unduh_APK_Terbaru-65F4C4?style=for-the-badge&amp;logo=android&amp;logoColor=091522" alt="Unduh APK terbaru"></a>
-  <p><a href="https://dhikaapp.spiffychili128.chatgpt.site/">Situs resmi</a> · <a href="#panduan-menu">Menu</a> · <a href="#pemasangan-dan-pembaruan">Cara pasang</a> · <a href="#berbagi-file">Berbagi</a> · <a href="#cadangan-dan-pemulihan">Cadangan</a> · <a href="https://github.com/ardhikarijal-source/Private-vault/releases">Semua rilis</a></p>
+  <p><a href="https://dhikaapp.spiffychili128.chatgpt.site/">Situs resmi</a> · <a href="#panduan-menu">Panduan</a> · <a href="#pemasangan-dan-pembaruan">Instalasi</a> · <a href="#dukungan">Dukungan</a></p>
 </div>
-
-> [!NOTE]
-> Panduan ini mengikuti kode branch yang sedang dibaca. Cek [catatan rilis](https://github.com/ardhikarijal-source/Private-vault/releases/latest) untuk melihat fitur yang sudah tersedia di APK publik.
 
 ## Tentang proyek
 
-Dhika App adalah brankas media Android yang dikembangkan oleh [Dywxsh · @ardhikarijal-source](https://github.com/ardhikarijal-source). Simpan foto, video, dan komik di perangkat, atur berdasarkan folder atau tag, lalu buka koleksi dengan PIN atau biometrik. Membaca koleksi lokal tidak memerlukan akun GitHub.
+Dikembangkan oleh **Dywxsh**, Dhika App menyimpan media terenkripsi di perangkatmu. Kamu bisa mengatur koleksi dengan folder dan tag, membuka brankas dengan PIN atau biometrik, dan membaca komik tanpa akun GitHub.
 
-**Mulai di sini** · [Instalasi](#pemasangan-dan-pembaruan) · [Folder](#mengatur-koleksi) · [Komik](#membaca-komik) · [Cadangan](#cadangan-dan-pemulihan) · [Pengembangan](#pengembangan) · [Dukungan](#dukungan)
+[Folder](#mengatur-koleksi) · [Komik](#membaca-komik) · [Berbagi](#berbagi-file) · [Cadangan](#cadangan-dan-pemulihan) · [Pengembangan](#pengembangan)
 
 | Kebutuhan | Langkah singkat |
 | --- | --- |
@@ -76,6 +74,8 @@ Di **Pengaturan**, pilih bagian **Berbagi file** tepat di atas **Tentang**.
 Paket Quick Share menyertakan nama folder asal. Pilih maksimal 50 file dengan total hingga 512 MiB per pengiriman.
 
 ## Pemasangan dan pembaruan
+
+Panduan ini mengikuti kode di branch yang sedang dibaca. Lihat [catatan rilis](https://github.com/ardhikarijal-source/Private-vault/releases/latest) untuk fitur yang sudah tersedia di APK publik.
 
 **Sudah terpasang?** Buka **Pengaturan → Periksa Pembaruan**. Jika tersedia, baca catatan rilis dan pilih **Unduh APK**. Aplikasi menampilkan ukuran dan persentase saat ukuran unduhan diketahui, lalu memeriksa SHA-256 dan sertifikat. Ketuk **Instal sekarang** dan ikuti konfirmasi Android. Unduhan rilis publik tidak memerlukan akun GitHub. Instalasi dari Google Play memakai jalur pembaruan Play.
 
@@ -141,7 +141,7 @@ Kotlin dan Jetpack Compose membentuk antarmuka Android. Media3 menangani video, 
 
 ## Dukungan
 
-Laporkan masalah melalui [Issues](https://github.com/ardhikarijal-source/Private-vault/issues) dengan versi aplikasi, versi Android, langkah untuk mengulang masalah, dan hasil yang terlihat. Jangan lampirkan PIN, kata sandi atau file pribadi. Kirim laporan keamanan secara privat ke [ardhikarijal@gmail.com](mailto:ardhikarijal@gmail.com).
+Laporkan masalah melalui [Issues](https://github.com/ardhikarijal-source/Private-vault/issues) dengan versi aplikasi, versi Android, langkah untuk mengulang masalah, dan hasil yang terlihat. Jangan lampirkan PIN, kata sandi atau file pribadi. Untuk laporan privat, ikuti [panduan keamanan Dhika App](https://dhikaapp.spiffychili128.chatgpt.site/keamanan.html).
 
 Kode asli menggunakan [Apache License 2.0](LICENSE). Lihat [atribusi pihak ketiga](https://dhikaapp.spiffychili128.chatgpt.site/lisensi.html) untuk dependensi. Jika ingin mendukung pengembangan, kunjungi [SociaBuzz](https://sociabuzz.com/dywxsh).
 
