@@ -124,7 +124,7 @@ internal fun PeekingSanta() {
 internal fun HolidayShelf(close: () -> Unit) {
     val art = holidayArt(true)
     val labels = listOf(tr("Gambar"), tr("Video"), tr("Komik")).map { it.uppercase(java.util.Locale.ROOT) }
-    val title = tr("Selamat datang di Dhika App")
+    val title = tr("Selamat datang di Astra Vault")
     val wish = tr("Rayakan liburan dengan lebih seru dan menyenangkan!")
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (art == null) CircularProgressIndicator()
