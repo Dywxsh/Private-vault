@@ -99,6 +99,44 @@ val Ops = TransferOps()
 val PreviewOps = TransferOps()
 internal var allowCapture by mutableStateOf(false)
 
+internal fun <T> deleteBatch(
+    targets: List<T>, title: String, name: (T) -> String,
+    remove: (T) -> Boolean, onDone: () -> Unit
+) {
+    if (targets.isEmpty()) return
+    Ops.start(title, onDone = onDone) { report ->
+        var deleted = 0
+        targets.forEachIndexed { index, item ->
+            currentCoroutineContext().ensureActive()
+            val detail = "${index + 1} dari ${targets.size} · ${name(item)}"
+            report(index.toFloat() / targets.size, detail)
+            if (runCatching { remove(item) }.getOrDefault(false)) deleted++
+            report((index + 1f) / targets.size, detail)
+        }
+        "$deleted dari ${targets.size} file berhasil diproses."
+    }
+}
+
+internal fun trashFiles(repo: VaultRepository, files: List<VaultFile>, onDone: () -> Unit) =
+    deleteBatch(files, "Memindahkan ke Sampah", { it.name }, repo::delete, onDone)
+
+internal fun trashFolders(repo: VaultRepository, folders: List<java.io.File>, onDone: () -> Unit) {
+    Ops.start("Menghapus folder", onDone = onDone) { report ->
+        var removed = 0
+        val job = currentCoroutineContext()
+        folders.forEachIndexed { index, dir ->
+            job.ensureActive()
+            if (repo.deleteFolder(dir) { done, total, filename ->
+                    job.ensureActive()
+                    report((index + done.toFloat() / total) / folders.size,
+                        "${dir.name} · ${done + 1} dari $total · $filename")
+                }) removed++
+            report((index + 1f) / folders.size, dir.name)
+        }
+        "$removed dari ${folders.size} folder dihapus."
+    }
+}
+
 internal fun importInto(repo: VaultRepository, folder: java.io.File, uris: List<Uri>) {
     if (uris.isEmpty()) return
     val move = repo.moveOriginals
