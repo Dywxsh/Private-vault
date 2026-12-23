@@ -23,7 +23,7 @@ import androidx.compose.ui.layout.onSizeChanged
 
 @Composable
 internal fun VaultDashboardHeader(
-    count: Int, folders: Int, ready: Boolean, search: () -> Unit, favorites: () -> Unit,
+    count: Int, folders: Int, ready: Boolean, search: () -> Unit,
     background: CardBackground?, onAspect: (Float) -> Unit, onEditBackground: () -> Unit
 ) {
     val ink = if (nightMode) Color(0xFFE4F5FF) else Color(0xFF15374D)
@@ -65,7 +65,7 @@ internal fun VaultDashboardHeader(
                         }
                     }
                 }
-                Surface(onClick = search, modifier = Modifier.then(searchGlass.bounds).border(1.dp, Line.copy(.65f), CircleShape), color = Card.copy(.76f), shape = CircleShape) {
+                Surface(onClick = search, modifier = Modifier.then(searchGlass.bounds).dockGlass(), color = Color.Transparent, shape = CircleShape) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Search, null, tint = ink)
                         Spacer(Modifier.width(10.dp))
@@ -74,15 +74,7 @@ internal fun VaultDashboardHeader(
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).border(1.dp, Line.copy(.7f), RoundedCornerShape(20.dp))) {
-        Surface(onClick = favorites, shape = RoundedCornerShape(20.dp), color = Card2.copy(.78f)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Favorite, null, tint = Color(0xFF0075AF))
-                Text(tr("Favorit"), color = ink, modifier = Modifier.weight(1f).padding(start = 12.dp), fontWeight = FontWeight.SemiBold)
-                Icon(Icons.Default.ChevronRight, null, tint = Muted)
-            }
-            }
-        }
+
     }
 }
 
