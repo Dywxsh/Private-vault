@@ -425,15 +425,15 @@ class VaultRepository(private val ctx: Context) {
     data class ExportResult(val exported: Int, val failed: Int, val cancelled: Boolean = false)
 
     /**
-     * Memindahkan file terpilih ke Downloads/Dhika App.
+     * Memindahkan file terpilih ke Downloads/Astra Vault.
      * Sumber di brankas hanya dihapus setelah salinan tujuan selesai ditulis dan dipublikasikan.
      * Jika ekspor gagal, file terenkripsi di brankas tetap dipertahankan.
      */
     fun exportToDownloads(files: List<VaultFile>, move: Boolean, shouldContinue: () -> Boolean = { true }, onProgress: (Int, Int, String) -> Unit = { _, _, _ -> }): ExportResult {
         var exported = 0
         var failed = 0
-        val relativePath = Environment.DIRECTORY_DOWNLOADS + "/Dhika App/"
-        val legacyDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Dhika App")
+        val relativePath = Environment.DIRECTORY_DOWNLOADS + "/Astra Vault/"
+        val legacyDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Astra Vault")
         files.forEachIndexed { index, item ->
             if (!shouldContinue()) return@forEachIndexed
             onProgress(index, files.size, item.name)
@@ -463,7 +463,7 @@ class VaultRepository(private val ctx: Context) {
                         throw IOException("Tidak dapat menyelesaikan file tujuan")
 
                 } else {
-                    if (!legacyDir.exists() && !legacyDir.mkdirs()) throw IOException("Tidak dapat membuat folder Downloads/Dhika App")
+                    if (!legacyDir.exists() && !legacyDir.mkdirs()) throw IOException("Tidak dapat membuat folder Downloads/Astra Vault")
                     legacyTarget = unique(legacyDir, item.name)
                     legacyTemp = File(legacyDir, ".${legacyTarget.name}.${System.nanoTime()}.pending")
                     val copied = legacyTemp!!.outputStream().use { out ->
@@ -931,7 +931,7 @@ class VaultRepository(private val ctx: Context) {
     /** Pulihkan file backup: tiap file dienkripsi ulang dengan kunci perangkat ini. Konten identik dengan nama sama dilewati, konflik nama diberi nomor. */
     fun restoreFrom(input: InputStream, password: CharArray, report: (Float, String) -> Unit, check: () -> Unit): RestoreResult {
         val data = DataInputStream(BackupCrypto.Reader(input, password))
-        if (data.readUTF() != "DHIKA-BACKUP") throw IOException("Bukan file backup Dhika App")
+        if (data.readUTF() != "DHIKA-BACKUP") throw IOException("Bukan file backup Astra Vault")
         val version = data.readInt(); if (version !in 1..2) throw IOException("Versi backup tidak didukung. Perbarui aplikasi.")
         data.readLong()
         repeat(data.readInt().coerceIn(0, 100_000)) { safeFolderName(data.readUTF())?.let { File(root, it).mkdirs() } }
