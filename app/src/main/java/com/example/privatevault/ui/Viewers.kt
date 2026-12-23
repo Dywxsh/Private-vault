@@ -59,6 +59,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.Player
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlin.math.roundToInt
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
@@ -164,7 +165,7 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
                         MediaType.PHOTO -> ZoomImage(plain,
                             onInteraction = { controlsVisible = false },
                             onTap = { controlsVisible = !controlsVisible })
-                        MediaType.VIDEO -> VideoPlayer(plain, positionKey = f.file.absolutePath, active = pager.currentPage == page,
+                        MediaType.VIDEO -> VideoPlayer(android.net.Uri.fromFile(plain), positionKey = f.file.absolutePath, active = pager.currentPage == page,
                             controlsVisible = controlsVisible, onControlsChange = { controlsVisible = it },
                             landscape = landscape, onToggleOrientation = toggleOrientation)
                         MediaType.COMIC -> CbzReader(plain, displayName = f.name,
@@ -372,7 +373,7 @@ private object VideoPositions {
  */
 @Composable
 fun VideoPlayer(
-    file: File,
+    uri: android.net.Uri,
     positionKey: String,
     active: Boolean,
     controlsVisible: Boolean,
@@ -383,9 +384,10 @@ fun VideoPlayer(
     val ctx = LocalContext.current
     val view = LocalView.current
     val activity = remember(ctx) { ctx.findActivity() }
-    val player = remember(file) {
+    var playbackError by remember(uri) { mutableStateOf(false) }
+    val player = remember(uri) {
         ExoPlayer.Builder(ctx).build().apply {
-            setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(file)))
+            setMediaItem(MediaItem.fromUri(uri))
             VideoPositions.get(positionKey)?.let { seekTo(it) }
             prepare()
             playWhenReady = active
@@ -443,6 +445,7 @@ fun VideoPlayer(
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) { playbackError = true }
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
@@ -495,6 +498,8 @@ fun VideoPlayer(
             setShutterBackgroundColor(android.graphics.Color.BLACK)
         } }, Modifier.fillMaxSize())
 
+        if (playbackError) Text("Video tidak bisa diputar. Periksa izin dan format file.",
+            Modifier.align(Alignment.Center).padding(28.dp), color = Color.White)
         // Lapisan gestur: ketuk = tampil/sembunyi kontrol, ketuk dua kali = loncat 10 dtk, geser vertikal = kecerahan/volume.
         Box(Modifier.fillMaxSize()
             .pointerInput(Unit) {
@@ -657,13 +662,24 @@ fun CbzReader(
     onSetCover: ((String) -> Unit)? = null,
     displayName: String = file.name
 ) {
+    if (file.extension.equals("pdf", true)) {
+        PdfPages(file, controlsVisible, onToggleControls)
+        return
+    }
     val ctx = LocalContext.current
+    var input by remember(file) { mutableStateOf(file) }
     var finished by remember(file) { mutableStateOf(false) }
     val book by produceState<CbzBook?>(null, file.absolutePath) {
         var opened: CbzBook? = null
         value = null
         try {
-            withContext(Dispatchers.IO) { opened = prepareCbzBook(ctx, file) }
+            withContext(Dispatchers.IO) {
+                if (file.extension.equals("cbr", true)) {
+                    val job = coroutineContext
+                    input = convertCbr(file, file.parentFile ?: ctx.cacheDir) { job.ensureActive() }
+                }
+                opened = prepareCbzBook(ctx, input)
+            }
             value = opened
             finished = true
             kotlinx.coroutines.awaitCancellation()
@@ -672,6 +688,7 @@ fun CbzReader(
         } catch (_: Exception) {
             finished = true
         } finally {
+            if (input != file) input.delete()
             opened?.let { old ->
                 withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
                     runCatching { old.close() }
@@ -684,9 +701,9 @@ fun CbzReader(
     val ready = book
     when {
         ready != null && ready.pages.isNotEmpty() ->
-            CbzReaderContent(file, displayName, ready, previous, next, verticalMode, setVertical, locked, toggleLock, fullscreen, onInteraction, controlsVisible, onToggleControls, onSetCover)
+            CbzReaderContent(input, displayName, ready, previous, next, verticalMode, setVertical, locked, toggleLock, fullscreen, onInteraction, controlsVisible, onToggleControls, onSetCover)
         finished -> Box(Modifier.fillMaxSize().background(Bg), Alignment.Center) {
-            Text("CBZ tidak berisi gambar atau arsip tidak dapat dibaca", color = Accent)
+            Text("Arsip tidak berisi gambar, rusak, atau terkunci", color = Accent)
         }
         else -> Box(Modifier.fillMaxSize().background(Bg), Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -737,7 +754,7 @@ private fun CbzReaderContent(
                 transfers.result = "Arsip tidak dapat dibuka kembali."
             } else {
                 val range = exportRange
-                transfers.start("Menyimpan halaman CBZ", cleanup = { archive.close() }) { report ->
+                transfers.start("Menyimpan halaman komik", cleanup = { archive.close() }) { report ->
                     val total = range.count()
                     var saved = 0
                     try {
@@ -845,7 +862,7 @@ private fun CbzReaderContent(
         previousPage = pager.currentPage
     }
     if (names.isEmpty()) {
-        Box(Modifier.fillMaxSize(), Alignment.Center) { Text("CBZ tidak berisi gambar atau arsip tidak dapat dibaca", color = Color.White) }
+        Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Arsip tidak berisi gambar, rusak, atau terkunci", color = Color.White) }
         return
     }
     Box(Modifier.fillMaxSize().background(Bg)) {
@@ -1148,5 +1165,49 @@ private suspend fun loadCbzBitmap(page: CbzPageInfo, key: String): Bitmap? {
                 inPreferredConfig = Bitmap.Config.RGB_565
             })
         }.getOrNull()?.also { CbzCache.put(key, it) }
+    }
+}
+
+@Composable
+private fun PdfPages(file: File, controls: Boolean, toggle: () -> Unit) {
+    val total by produceState(-1, file) {
+        value = withContext(Dispatchers.IO) { runCatching { openPdf(file).use { it.pageCount } }.getOrDefault(0) }
+    }
+    if (total <= 0) {
+        Box(Modifier.fillMaxSize().background(Bg), Alignment.Center) {
+            if (total < 0) CircularProgressIndicator() else Text("PDF rusak atau dilindungi kata sandi.", color = Accent)
+        }
+        return
+    }
+    val pager = rememberPagerState { total }
+    val scope = rememberCoroutineScope()
+    Box(Modifier.fillMaxSize().background(Bg)) {
+        HorizontalPager(pager, modifier = Modifier.fillMaxSize()) { index ->
+            var done by remember(file, index) { mutableStateOf(false) }
+            val bitmap by produceState<Bitmap?>(null, file, index) {
+                value = withContext(Dispatchers.IO) {
+                    runCatching { openPdf(file).use { it.pageBitmap(index, 2048) } }.getOrNull()
+                }
+                done = true
+            }
+            val zoom = remember(file, index) { CbzZoom() }
+            val image = bitmap
+            Box(Modifier.fillMaxSize().cbzZoom(zoom, zoom.scale > 1.001f, toggle, {}), Alignment.Center) {
+                if (done && image == null) Text("Halaman gagal dimuat.", color = Accent)
+                else if (image == null) Text("Memuat halaman ${index + 1}…", color = Accent)
+                else Image(image.asImageBitmap(), "Halaman ${index + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            }
+        }
+        if (controls) {
+            Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp)
+                .background(Color(0xDC101827), androidx.compose.foundation.shape.CircleShape),
+                verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) } },
+                    enabled = pager.currentPage > 0) { Icon(Icons.Default.ChevronLeft, "Sebelumnya", tint = Color.White) }
+                Text("${pager.currentPage + 1} / $total", color = Color.White)
+                IconButton({ scope.launch { pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(total - 1)) } },
+                    enabled = pager.currentPage < total - 1) { Icon(Icons.Default.ChevronRight, "Selanjutnya", tint = Color.White) }
+            }
+        }
     }
 }
