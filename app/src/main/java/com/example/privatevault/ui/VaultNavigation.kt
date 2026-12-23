@@ -163,9 +163,19 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                     val phase = if (active && pulse == 0) 1f else spread.value
                     val width = (size.width - 4.dp.toPx()).coerceAtLeast(0f) * phase
                     val height = size.height - 4.dp.toPx()
-                    drawRoundRect(highlight.copy(alpha = .29f * (1f - phase * phase) + .17f * emphasis.coerceIn(0f, 1f)),
-                        Offset((size.width - width) / 2f, 2.dp.toPx()),
-                        androidx.compose.ui.geometry.Size(width, height), CornerRadius(height / 2))
+                    if (width > 2.dp.toPx()) {
+                        val origin = Offset((size.width - width) / 2f, 2.dp.toPx())
+                        val area = androidx.compose.ui.geometry.Size(width, height)
+                        val radius = CornerRadius(height / 2)
+                        val power = (.42f * (1f - phase) + emphasis).coerceIn(0f, 1f)
+                        drawRoundRect(Brush.verticalGradient(listOf(
+                            Color.White.copy(.44f * power), highlight.copy(.12f * power),
+                            highlight.copy(.24f * power), Color.White.copy(.16f * power)
+                        )), origin, area, radius)
+                        drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(.8f * power),
+                            highlight.copy(.26f * power), Color.White.copy(.38f * power))),
+                            origin, area, radius, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                    }
                 }.selectable(active, interactionSource = remember { MutableInteractionSource() },
                     indication = null, role = Role.Tab) { pulse++; select(page) }
                     .heightIn(min = 52.dp), horizontalAlignment = Alignment.CenterHorizontally,
