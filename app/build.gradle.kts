@@ -32,6 +32,7 @@ android {
     buildFeatures { compose = true }
 }
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("com.google.android.play:app-update:2.1.0")
     constraints {
         implementation("com.google.guava:guava:33.8.0-android") {
