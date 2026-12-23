@@ -131,7 +131,7 @@ fun rememberExportUi(repo: VaultRepository, onChanged: () -> Unit = {}, onStarte
             onDismissRequest = { pending = null },
             title = { Text("Ekspor ke Downloads") },
             text = { Column {
-                Text("${files.size} file akan disalin ke Downloads/Dhika App dan dapat dilihat di luar brankas.")
+                Text("${files.size} file akan disalin ke Downloads/Astra Vault dan dapat dilihat di luar brankas.")
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth().toggleable(move, role = androidx.compose.ui.semantics.Role.Checkbox,
                     onValueChange = { move = it }).padding(vertical = 8.dp),
@@ -155,7 +155,7 @@ fun rememberExportUi(repo: VaultRepository, onChanged: () -> Unit = {}, onStarte
                                         report(if (total == 0) 1f else done.toFloat() / total, "$done dari $total · $name")
                                     }
                                 }
-                                "Selesai: ${result.exported} file ${if (move) "dipindahkan" else "disalin"} ke Downloads/Dhika App" +
+                                "Selesai: ${result.exported} file ${if (move) "dipindahkan" else "disalin"} ke Downloads/Astra Vault" +
                                     (if (result.failed > 0) ". ${result.failed} gagal dan tetap tersimpan di brankas." else ".") +
                                     (if (result.cancelled) " Proses dibatalkan; file yang belum diproses tetap di brankas." else "")
                             }
@@ -320,7 +320,7 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
                             val bytes = ByteArray(8)
                             java.io.DataInputStream(it).readFully(bytes)
                             bytes.contentEquals("DHIKABK1".toByteArray(Charsets.US_ASCII))
-                        } != true -> "Isi file bukan backup Dhika App."
+                        } != true -> "Isi file bukan backup Astra Vault."
                         else -> null
                     }
                 } catch (_: Exception) { "Backup tidak lengkap atau tidak dapat dibaca." }
@@ -337,7 +337,7 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
         if (pw != null) {
             pendingPw = pw
             ExternalFlow.active = true
-            folderPicker.launch("DhikaApp-${if (folders == null) "full" else "folders"}-${System.currentTimeMillis()}.dhikabak")
+            folderPicker.launch("AstraVault-${if (folders == null) "full" else "folders"}-${System.currentTimeMillis()}.dhikabak")
         }
     }
     restoreUri?.let { uri ->
