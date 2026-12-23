@@ -88,7 +88,7 @@ class MainActivity : FragmentActivity() {
                             checkingUpdates = false
                             result.onSuccess { update ->
                                 if (update != null) availableUpdate = update
-                                else Toast.makeText(this@MainActivity, "Aplikasi sudah menggunakan versi terbaru.", Toast.LENGTH_LONG).show()
+                                else Toast.makeText(this@MainActivity, tr("Aplikasi sudah menggunakan versi terbaru."), Toast.LENGTH_LONG).show()
                             }.onFailure {
                                 checkFailed = true
                             }
@@ -271,9 +271,9 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
     }
 
     private fun checkDimensions(width: Int, height: Int) {
-        if (width <= 0 || height <= 0) throw PreviewError("Dimensi gambar tidak terbaca.")
+        if (width <= 0 || height <= 0) throw PreviewError(tr("Dimensi gambar tidak terbaca."))
         if (width.toLong() * height > 100_000_000L)
-            throw PreviewError("Resolusi gambar melebihi 100 megapiksel.")
+            throw PreviewError(tr("Resolusi gambar melebihi 100 megapiksel."))
     }
 
     @androidx.annotation.RequiresApi(28)
@@ -281,17 +281,17 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
         // Do not gate animated WebP on a still-bitmap bounds probe.
         val drawable = try {
             ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) { decoder, info, _ ->
-                if (info.mimeType != "image/webp") throw PreviewError("Format WebP tidak valid.")
+                if (info.mimeType != "image/webp") throw PreviewError(tr("Format WebP tidak valid."))
                 val size = info.size
                 checkDimensions(size.width, size.height)
                 val edge = maxOf(size.width, size.height)
                 if (edge > 2048) decoder.setTargetSampleSize((edge + 2047) / 2048)
             }
         } catch (e: java.io.IOException) {
-            throw PreviewError("WebP tidak dapat didekode. Coba unduh ulang file asli.")
+            throw PreviewError(tr("WebP tidak dapat didekode. Coba unduh ulang file asli."))
         }
         if (drawable !is AnimatedImageDrawable)
-            throw PreviewError("Perangkat tidak dapat memutar animasi WebP ini.")
+            throw PreviewError(tr("Perangkat tidak dapat memutar animasi WebP ini."))
         drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
         return Document(file, drawable)
     }
@@ -316,7 +316,7 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
                     if (mime?.startsWith("video/") == true ||
                         (name != null && VaultFile(File(name)).type == MediaType.VIDEO) ||
                         intent.type?.startsWith("video/") == true) {
-                        label = name ?: "Video"
+                        label = name ?: tr("Video")
                         video = true
                         return@withContext null
                     }
@@ -336,7 +336,7 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
                             else -> "img"
                         }
                         val comic = ext != "img"
-                        label = name ?: if (comic) "Dokumen.$ext" else "Foto"
+                        label = name ?: if (comic) "Dokumen.$ext" else tr("Foto")
                         val file = File.createTempFile("preview", ".$ext", dir)
                         temp = file
                         file.outputStream().use { out ->
@@ -348,14 +348,14 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
                                 if (n < 0) break
                                 bytes += n
                                 if (bytes > (if (comic) 536870912L else 67108864L))
-                                    throw PreviewError(if (comic) "Dokumen melebihi 512 MiB." else "Gambar melebihi 64 MiB.")
+                                    throw PreviewError(if (comic) tr("Dokumen melebihi 512 MiB.") else tr("Gambar melebihi 64 MiB."))
                                 out.write(buffer, 0, n)
                             }
                         }
-                        if (file.length() == 0L) throw PreviewError("File kosong. Coba unduh ulang.")
+                        if (file.length() == 0L) throw PreviewError(tr("File kosong. Coba unduh ulang."))
                         if (!comic && isAnimatedWebP(file)) {
                             if (Build.VERSION.SDK_INT < 28)
-                                throw PreviewError("Pemutar WebP animasi memerlukan Android 9 atau lebih baru.")
+                                throw PreviewError(tr("Pemutar WebP animasi memerlukan Android 9 atau lebih baru."))
                             return@withContext webP(file)
                         }
                         if (ext == "cbz") java.util.zip.ZipFile(file).use { zip ->
@@ -366,12 +366,12 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
                                 total += entry.size
                                 require(total <= 1073741824L)
                             }
-                            if (ComicPages.pages(zip).isEmpty()) throw PreviewError("Arsip tidak berisi halaman gambar.")
+                            if (ComicPages.pages(zip).isEmpty()) throw PreviewError(tr("Arsip tidak berisi halaman gambar."))
                         } else if (!comic) {
                             val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                             android.graphics.BitmapFactory.decodeFile(file.path, bounds)
                             if (bounds.outMimeType !in listOf("image/jpeg", "image/png", "image/gif", "image/webp"))
-                                throw PreviewError("Format gambar tidak dikenali atau file rusak.")
+                                throw PreviewError(tr("Format gambar tidak dikenali atau file rusak."))
                             checkDimensions(bounds.outWidth, bounds.outHeight)
                         }
                         Document(file, name = label)
@@ -380,11 +380,11 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
                 kotlinx.coroutines.awaitCancellation()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: PreviewError) { error = e.message }
-            catch (_: SecurityException) { error = "Izin baca ditolak. Bagikan ulang dari aplikasi asal." }
-            catch (_: java.io.FileNotFoundException) { error = "File tidak tersedia. Simpan di perangkat lalu buka lagi." }
-            catch (_: java.util.zip.ZipException) { error = "Arsip CBZ tidak dapat dibaca." }
-            catch (_: java.io.IOException) { error = "Gagal membaca atau menyalin file. Periksa ruang penyimpanan." }
-            catch (_: Exception) { error = "File tidak didukung atau isi arsip tidak valid." }
+            catch (_: SecurityException) { error = tr("Izin baca ditolak. Bagikan ulang dari aplikasi asal.") }
+            catch (_: java.io.FileNotFoundException) { error = tr("File tidak tersedia. Simpan di perangkat lalu buka lagi.") }
+            catch (_: java.util.zip.ZipException) { error = tr("Arsip CBZ tidak dapat dibaca.") }
+            catch (_: java.io.IOException) { error = tr("Gagal membaca atau menyalin file. Periksa ruang penyimpanan.") }
+            catch (_: Exception) { error = tr("File tidak didukung atau isi arsip tidak valid.") }
             finally { temp?.delete() }
         }
         val file = ready?.file
@@ -412,7 +412,7 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     val shape = androidx.compose.foundation.shape.CircleShape
                     IconButton(onClick = { finish() }, modifier = Modifier.background(Color(0xCC101827), shape)) {
-                        Icon(Icons.Default.ArrowBack, "Kembali", tint = Color.White)
+                        Icon(Icons.Default.ArrowBack, tr("Kembali"), tint = Color.White)
                     }
                     if (label.isNotBlank()) Text(label,
                         Modifier.padding(start = 10.dp).weight(1f, fill = false)
