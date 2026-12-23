@@ -75,7 +75,7 @@ private class Channel {
     }
     fun connect(peer: Peer) = track(peer.device.createRfcommSocketToServiceRecord(service(peer.id))).apply { connect() }
     fun listen(adapter: BluetoothAdapter, id: String): BluetoothSocket {
-        val server = track(adapter.listenUsingRfcommWithServiceRecord("Dhika", service(id)))
+        val server = track(adapter.listenUsingRfcommWithServiceRecord("Astra Vault", service(id)))
         val socket = server.use { it.accept(120000) }
         current.compareAndSet(server, null)
         return track(socket)
@@ -263,7 +263,7 @@ private fun Radar(adapter: BluetoothAdapter, select: (Peer) -> Unit) {
                 }
                 adapter.cancelDiscovery()
             }
-            note = "Mencocokkan ID Dhika…"
+            note = "Mencocokkan ID Astra Vault…"
             for (device in found.toList().take(32)) {
                 if (device.fetchUuidsWithSdp()) delay(550)
             }
@@ -457,7 +457,7 @@ internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit, rest
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text(tr(page), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text("Bluetooth · Dhika App", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        Text("Bluetooth · Astra Vault", color = Muted, style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 HorizontalDivider(color = Line)
@@ -555,7 +555,7 @@ private fun QuickTransfer(repo: VaultRepository, restore: () -> Unit) {
             if (password != null) {
                 preparing = true
                 scope.launch {
-                    val out = File(folder, "Dhika-${UUID.randomUUID()}.dhikabak")
+                    val out = File(folder, "AstraVault-${UUID.randomUUID()}.dhikabak")
                     try {
                         withContext(Dispatchers.IO) {
                             val job = currentCoroutineContext()
@@ -568,7 +568,7 @@ private fun QuickTransfer(repo: VaultRepository, restore: () -> Unit) {
                         val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".updates", out)
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             type = "application/octet-stream"
-                            clipData = ClipData.newRawUri("Dhika", uri)
+                            clipData = ClipData.newRawUri("Astra Vault", uri)
                             putExtra(Intent.EXTRA_STREAM, uri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
