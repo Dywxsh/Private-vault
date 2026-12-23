@@ -263,7 +263,7 @@ class VaultRepository(private val ctx: Context) {
         val undeleted = mutableListOf<Uri>()
         uris.forEachIndexed { index, uri ->
             if (!shouldContinue()) return@forEachIndexed
-            onProgress(index, uris.size, "Menyiapkan file ${index + 1} dari ${uris.size}")
+            onProgress(index, uris.size, "")
             val name = runCatching {
                 ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                     if (c.moveToFirst()) {
@@ -289,7 +289,7 @@ class VaultRepository(private val ctx: Context) {
             } catch (_: Exception) {
                 skipped++ // Lewati file yang gagal dibaca; lanjutkan impor berikutnya.
             } finally { tmp.delete() }
-            onProgress(index + 1, uris.size, "Memproses $name")
+            onProgress(index + 1, uris.size, name)
         }
         return ImportResult(n, skipped, deleted, undeleted, !shouldContinue())
     }
@@ -939,7 +939,7 @@ class VaultRepository(private val ctx: Context) {
         data.writeUTF("END")
         data.flush()
         writer.finish()
-        report(1f, "${all.size} file")
+        report(1f, "${all.size} / ${all.size}")
         return all.size
     }
 
@@ -994,7 +994,7 @@ class VaultRepository(private val ctx: Context) {
         }
         if (data.readUTF() != "END") throw IOException("Backup tidak lengkap")
         if (newFavs.isNotEmpty()) prefs.edit { putStringSet("fav", prefs.getStringSet("fav", emptySet())!! + newFavs) }
-        report(1f, "$restored file dipulihkan")
+        report(1f, "$total / $total")
         return RestoreResult(restored, skipped)
     }
 
