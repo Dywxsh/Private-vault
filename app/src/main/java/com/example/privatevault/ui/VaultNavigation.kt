@@ -146,7 +146,7 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                 val active = screen == page
                 val emphasis by animateFloatAsState(
                     targetValue = if (active) 1f else 0f,
-                    animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f),
+                    animationSpec = tween(155, easing = FastOutSlowInEasing),
                     label = "Tab lift"
                 )
                 val ink = if (active) Accent else MaterialTheme.colorScheme.onSurface.copy(alpha = .88f)
@@ -155,7 +155,7 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                 LaunchedEffect(pulse) {
                     if (pulse > 0) {
                         spread.snapTo(0f)
-                        spread.animateTo(1f, tween(310, easing = LinearOutSlowInEasing))
+                        spread.animateTo(1f, tween(185, easing = LinearOutSlowInEasing))
                     }
                 }
                 val highlight = Accent
@@ -177,13 +177,13 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                             origin, area, radius, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
                     }
                 }.selectable(active, interactionSource = remember { MutableInteractionSource() },
-                    indication = null, role = Role.Tab) { pulse++; select(page) }
+                    indication = null, role = Role.Tab) { pulse++; if (!active) select(page) }
                     .heightIn(min = 52.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
                     Icon(icon, null, tint = ink, modifier = Modifier.graphicsLayer {
-                        scaleX = 1f + 0.14f * emphasis
+                        scaleX = 1f + 0.08f * emphasis
                         scaleY = scaleX
-                        translationY = -3.dp.toPx() * emphasis
+                        translationY = -1.5.dp.toPx() * emphasis
                     })
                     Text(tr(if (page == Screen.Settings) "Setelan" else label), color = ink, style = MaterialTheme.typography.labelSmall, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -204,4 +204,14 @@ internal fun VaultMark(event: Any) {
         androidx.compose.ui.res.painterResource(com.example.privatevault.R.drawable.vault_mark), null,
         Modifier.size(42.dp).graphicsLayer { rotationZ = -9f * lift.value; translationY = -4.dp.toPx() * lift.value }
     )
+}
+
+internal fun Modifier.dockGlass(selected: Boolean = false): Modifier {
+    val tint = if (selected) Accent else Card2
+    return clip(CircleShape).background(glassBrush)
+        .background(Brush.verticalGradient(listOf(
+            Color.White.copy(if (nightMode) .14f else .48f), tint.copy(.12f),
+            tint.copy(if (selected) .32f else .16f), Color.White.copy(.10f))))
+        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.78f),
+            Accent.copy(if (selected) .54f else .25f), Color.White.copy(.38f))), CircleShape)
 }
