@@ -13,6 +13,15 @@ import java.util.zip.ZipOutputStream
 class ReaderTest {
     @get:Rule val folder = TemporaryFolder()
 
+    @Test fun documentsUseReaderAndVideosKeepPlayer() {
+        fun type(ext: String) = com.example.privatevault.data.VaultFile(java.io.File("File.$ext")).type
+        for (suffix in listOf("CBZ", "zip", "Cbr", "PDF"))
+            assertEquals(com.example.privatevault.data.MediaType.COMIC, type(suffix))
+        for (suffix in listOf("mp4", "MOV", "mkv", "webm"))
+            assertEquals(com.example.privatevault.data.MediaType.VIDEO, type(suffix))
+        assertNull(type("exe"))
+    }
+
     @Test fun comicPagesHaveNaturalOrderAndIgnoreMetadata() {
         val comic = folder.newFile("Sample.cbz")
         ZipOutputStream(comic.outputStream()).use { out ->
