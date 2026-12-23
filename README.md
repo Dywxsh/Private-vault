@@ -27,24 +27,32 @@ Dikembangkan oleh **Dywxsh**, Astra Vault menyimpan media terenkripsi di perangk
 
 | Menu | Yang bisa kamu lakukan |
 | --- | --- |
-| **Beranda** | Cari file, tag, atau nama folder. Ketuk ikon palet di kartu untuk memilih warna tulisan. |
+| **Beranda** | Cari file, tag, atau folder. Buka **Favorit** di bawah kartu atau saring **Media terbaru** menurut jenis file. |
 | **Nama serupa** | Di pencarian Beranda, aktifkan **Nama serupa** tanpa kata kunci untuk melihat semua kelompok. Misalnya, `foto.jpg`, `foto_1.jpg` dan `foto (2).jpg` dikelompokkan menurut nama dan ekstensi. Periksa folder asal dan isi sebelum menghapus file. |
 | **Folder saya** | Ketuk **Lihat semua**. Geser sedikit ke kanan untuk mengganti nama atau menghapus folder. Tekan lama untuk memilih beberapa folder. |
 | **Utama & Favorit** | Tekan lama file untuk mulai memilih. Ketuk **Pilih semua** lagi untuk mengosongkan pilihan sambil tetap dalam mode seleksi. |
 | **Kelola tag** | Pilih beberapa foto sekaligus, lalu tambahkan tag seperti `pantai`. Pencarian memakai tag yang kamu berikan tanpa menganalisis gambar. |
 | **Pembaca komik** | Pilih **Geser** atau **Gulir**, gunakan penggeser halaman di bawah, lalu ketuk ikon unduh untuk menyimpan satu atau semua halaman. |
-| **Sampah** | Pulihkan file yang masih diperlukan sebelum membuat cadangan. |
-| **Pengaturan** | Kelola PIN, biometrik, berbagi, cadangan, bahasa, dan pembaruan. Tersedia bahasa Indonesia, Inggris, Spanyol, Jerman, Mandarin, dan Jepang. |
+| **Sampah** | Tekan lama satu file, lalu ketuk **Pilih semua** untuk memulihkan atau menghapus banyak file. Ketuk lagi untuk mengosongkan pilihan tanpa keluar dari mode seleksi. |
+| **Pengaturan** | Kelola keamanan, cadangan, berbagi, dan pembaruan. **Bahasa** berada di atas nomor versi. |
 
-Di **Pengaturan**, tombol **ⓘ** berada di atas sisi kanan kartu **Buat Backup**, **Quick Share**, **Bluetooth**, **Pindahkan file asli**, serta **Tangkap layar**.
+Di **Pengaturan**, tombol **ⓘ** berada di atas sisi kanan kartu **Buat Backup**, **Quick Share**, **Bluetooth**, **Pindahkan file asli**, serta **Izinkan tangkap layar**.
 
 **Pengaturan → Keamanan** menyediakan sakelar tangkapan dan rekaman layar yang awalnya mati. Jika diaktifkan, isi brankas yang terbuka dapat terekam. Layar kunci tetap dilindungi.
+
+### Bahasa dan tampilan Beranda
+
+**Mengganti bahasa** — Buka **Pengaturan → Bahasa**, pilih bahasa Indonesia, Inggris, Spanyol, Jerman, Mandarin sederhana, atau Jepang, lalu ketuk **Simpan** dalam bahasa yang dipilih. Pilihan ini tetap berlaku saat aplikasi dibuka kembali. Nama file, folder, dan tag tetap seperti yang kamu buat. Catatan rilis mengikuti bahasa penulisnya.
+
+**Mengganti latar kartu** — Ketuk ikon pensil pada kartu **Brankas saya**, geser atau cubit foto untuk mengatur bagian yang terlihat, lalu simpan. Ikon palet mengatur warna tulisan. Astra Vault menyimpan salinan gambar terenkripsi di perangkat agar latar tetap muncul meskipun foto asli dipindahkan.
+
+Jika aplikasi tidak bisa membaca foto lama setelah pembaruan, pilih ulang foto lewat ikon pensil. Latar kartu tidak termasuk dalam cadangan `.dhikabak`.
 
 ### Mengatur koleksi
 
 - **Sampul folder** — Pilih tepat satu foto di dalam folder lalu ketuk **⋮ → Jadikan sampul folder**. Jika foto berpindah, aplikasi memakai media lain sebagai sampul.
 - **Beberapa folder** — Tekan lama folder lalu pilih **Pilih beberapa**. Gunakan thumbnail untuk mengenali folder. **Ekspor** mengumpulkan file di Downloads, **Backup** menyimpan struktur folder di arsip terenkripsi, dan **Hapus** memindahkan isinya ke Sampah setelah konfirmasi.
-- **Memindahkan file** — Pilih file, ketuk **⋮ → Pindahkan ke folder**, lalu pilih **Utama** atau folder tujuan. Progres tetap tersedia saat kamu berpindah menu.
+- **Memindahkan file** — Pilih file, ketuk **⋮ → Pindahkan file**, lalu pilih **Utama** atau folder tujuan. Progres tetap tersedia saat kamu berpindah menu.
 - **Nama sama** — Folder baru bernama `Liburan` akan menjadi `Liburan (1)` jika nama itu sudah dipakai. File `foto.jpg` menjadi `foto (1).jpg`.
 
 ### Membaca komik
@@ -53,14 +61,14 @@ Pembaca mendukung CBZ, ZIP berisi gambar, serta CBR tanpa kata sandi. CBR memerl
 
 Untuk komik bergambar, Astra Vault mengurutkan nomor halaman secara alami, sehingga halaman 2 muncul sebelum 10. Pembaca menyiapkan halaman terdekat saat kamu berhenti menggulir. Sampul menggunakan satu bingkai agar daftar koleksi tidak memutar banyak animasi.
 
-Untuk menyimpan halaman, ketuk tombol unduh dan pilih **Halaman saat ini** atau **Semua halaman**. Contohnya, halaman ketiga `Senja.cbz` dengan format WebP akan tersimpan sebagai `Senja-0003.webp`. Pilih lokasi yang hanya dapat diakses orang yang kamu izinkan.
+Untuk menyimpan halaman, ketuk tombol unduh dan pilih **Halaman** diikuti nomor halaman atau **Semua halaman**. Contohnya, halaman ketiga `Senja.cbz` dengan format WebP akan tersimpan sebagai `Senja-0003.webp`. Pilih lokasi yang hanya dapat diakses orang yang kamu izinkan.
 
 ### Membuka dan mengeluarkan file
 
 - **Pratinjau dari luar** — Pilih **Buka dengan** atau **Bagikan → Astra Vault** untuk melihat JPG, JPEG, PNG, WebP, GIF, video, PDF, CBZ, CBR, atau ZIP berisi gambar. Pratinjau tidak meminta PIN dan hanya menampilkan file yang dibagikan. Tangkapan dan rekaman layar diizinkan di sini.
 - **Ekspor dari brankas** — Pilih **Keluarkan file → Salin** untuk mempertahankan file di brankas. Pilih **Pindahkan** untuk menghapus file dari brankas setelah ekspor berhasil. Hasil ekspor di `Downloads/Astra Vault` dan halaman CBZ yang disimpan bisa dibuka di luar brankas.
 
-Ketuk **Sembunyikan** selama impor, ekspor, salin-tempel, atau penyimpanan halaman komik untuk berpindah menu. Ketuk indikator progres untuk membuka kembali rinciannya. Biarkan aplikasi tetap berjalan sampai selesai.
+Ketuk **Sembunyikan** selama impor, ekspor, salin-tempel, pemindahan, penghapusan massal, pemulihan, atau penyimpanan halaman komik untuk berpindah menu. Ketuk indikator progres untuk membuka kembali rinciannya. Biarkan aplikasi tetap berjalan sampai selesai.
 
 **Batas pratinjau eksternal** · Gambar hingga 64 MiB dan 100 megapiksel, PDF dan arsip hingga 512 MiB. Arsip dibatasi 4.000 entri dan maksimal 1 GiB data halaman. Video diputar langsung dari sumber dan dukungan codec mengikuti perangkat. Pemutar WebP animasi eksternal memerlukan Android 9 ke atas.
 
@@ -85,7 +93,7 @@ Panduan ini mengikuti kode di branch yang sedang dibaca. Lihat [catatan rilis](h
 
 1. Buka [rilis stabil terbaru](https://github.com/Dywxsh/Private-vault/releases/latest). Di bagian **Assets**, unduh file `.apk` dan pasangannya yang berakhiran `.apk.sha256`.
 2. [Periksa APK](#verifikasi-apk), buka berkasnya, lalu ikuti petunjuk Android dan Play Protect.
-3. Saat pertama membuka aplikasi, buat PIN. Untuk memperbarui instalasi lama, gunakan APK dengan nama paket dan sertifikat yang sama.
+3. Saat pertama membuka aplikasi, pilih bahasa lalu buat PIN. Untuk memperbarui instalasi lama, gunakan APK dengan nama paket dan sertifikat yang sama.
 
 > [!IMPORTANT]
 > Menghapus aplikasi atau datanya juga menghapus brankas lokal. Jika Android menolak pembaruan, simpan dan uji cadangan sebelum mempertimbangkan pemasangan ulang.
@@ -94,7 +102,7 @@ Panduan ini mengikuti kode di branch yang sedang dibaca. Lihat [catatan rilis](h
 
 1. **Backup penuh** — Buka **Pengaturan → Buat Backup**. Buat kata sandi, lalu simpan file `.dhikabak`. Ketuk teks kecil **File belum dicadangkan** di atas **Buat Backup** untuk melihat nama file dan folder asal. Sebelum ada catatan backup penuh, semua file aktif dihitung. Setelahnya, daftar ini menampilkan file baru, berpindah, atau berubah, termasuk perubahan favorit dan sampul komik. Aplikasi tidak memeriksa apakah arsip masih ada di lokasi tujuan.
 2. **Backup folder tertentu** — Tekan lama folder → **Pilih beberapa** → centang folder → **Backup**. Simpan di lokasi terpisah dari backup utama. Backup pilihan tidak mengubah acuan hitungan backup penuh.
-3. **Pemulihan** — Buka **Pengaturan → Pulihkan Backup**, pilih file dan masukkan kata sandi. Periksa jumlah file dan buka beberapa contoh media. PIN dan isi Sampah tidak disertakan.
+3. **Pemulihan** — Buka **Pengaturan → Pulihkan Backup**, pilih file dan masukkan kata sandi. Periksa jumlah file dan buka beberapa contoh media. PIN dan isi Sampah tidak disertakan. Pulihkan file dari Sampah sebelum mencadangkannya.
 
 > [!TIP]
 > Pilih **Google Drive** jika muncul di pemilih lokasi Android. Tunggu sinkronisasi dan periksa file di Drive sebelum menghapus salinan lokal. Untuk koleksi besar atau internet lambat, gunakan penyimpanan USB yang didukung perangkat.
