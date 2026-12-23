@@ -334,7 +334,7 @@ internal fun TagEditor(repo: VaultRepository, files: List<VaultFile>, cancel: ()
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(input, { input = it }, enabled = !busy,
-                    label = { Text(tr("Pisahkan dengan koma")) }, placeholder = { Text("pantai, liburan") }, maxLines = 3)
+                    label = { Text(tr("Pisahkan dengan koma")) }, placeholder = { Text(tr("pantai, liburan")) }, maxLines = 3)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(remove, { remove = it }, enabled = !busy)
                     Text(tr("Hapus tag ini"))
