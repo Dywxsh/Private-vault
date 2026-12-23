@@ -248,7 +248,7 @@ private val translations = mapOf(
     "Pilih semua" to listOf("Select all", "Seleccionar todo", "Alle auswählen", "全选", "すべて選択"),
     "Kelola tag" to listOf("Manage tags", "Gestionar etiquetas", "Tags verwalten", "管理标签", "タグを管理"),
     "Keluarkan file" to listOf("Export files", "Exportar archivos", "Dateien exportieren", "导出文件", "ファイルを書き出す"),
-    "Pindahkan ke folder" to listOf("Move to folder", "Mover a carpeta", "In Ordner verschieben", "移至文件夹", "フォルダへ移動"),
+    "Pindahkan file" to listOf("Move files", "Mover archivos", "Dateien verschieben", "移动文件", "ファイルを移動"),
     "Pindahkan ke Sampah" to listOf("Move to trash", "Mover a papelera", "In Papierkorb", "移至回收站", "ゴミ箱へ移動"),
     "Pindahkan ke" to listOf("Move to", "Mover a", "Verschieben nach", "移至", "移動先"),
     "Salin" to listOf("Copy", "Copiar", "Kopieren", "复制", "コピー"),
