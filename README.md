@@ -1,7 +1,7 @@
 <div align="center">
   <img src="branding/dhika.svg" width="88" height="88" alt="">
   <h1>Astra Vault</h1>
-  <p>Brankas pribadi untuk foto, video, dan komik CBZ di Android.</p>
+  <p>Brankas pribadi untuk foto, video, komik, dan PDF di Android.</p>
   <p>
     <a href="https://github.com/Dywxsh/Private-vault/releases/latest"><img src="https://img.shields.io/github/v/release/Dywxsh/Private-vault?label=Rilis&amp;color=65F4C4&amp;style=flat-square&amp;labelColor=102538" alt="Rilis stabil terbaru"></a>
     <img src="https://img.shields.io/badge/Android-8.0%2B-8CDAFF?style=flat-square&amp;labelColor=102538" alt="Android 8.0 atau lebih baru">
@@ -20,7 +20,7 @@ Dikembangkan oleh **Dywxsh**, Astra Vault menyimpan media terenkripsi di perangk
 | Kebutuhan | Langkah singkat |
 | --- | --- |
 | Mulai menyimpan | Pilih bahasa, buat PIN, lalu buat folder di Beranda. Impor beberapa file dan periksa hasilnya sebelum menghapus salinan asli. |
-| Melihat tanpa impor | Buka gambar atau CBZ dari pengelola file melalui **Buka dengan → Astra Vault**. |
+| Melihat tanpa impor | Buka foto, video, PDF, atau komik dari pengelola file melalui **Buka dengan → Astra Vault**. |
 | Pindah perangkat | Buat backup penuh, salin ke lokasi terpisah, lalu uji pemulihan di perangkat tujuan. |
 
 ## Panduan menu
@@ -32,7 +32,7 @@ Dikembangkan oleh **Dywxsh**, Astra Vault menyimpan media terenkripsi di perangk
 | **Folder saya** | Ketuk **Lihat semua**. Geser sedikit ke kanan untuk mengganti nama atau menghapus folder. Tekan lama untuk memilih beberapa folder. |
 | **Utama & Favorit** | Tekan lama file untuk mulai memilih. Ketuk **Pilih semua** lagi untuk mengosongkan pilihan sambil tetap dalam mode seleksi. |
 | **Kelola tag** | Pilih beberapa foto sekaligus, lalu tambahkan tag seperti `pantai`. Pencarian memakai tag yang kamu berikan tanpa menganalisis gambar. |
-| **Pembaca CBZ** | Pilih **Geser** atau **Gulir**, gunakan penggeser halaman di bawah, lalu ketuk ikon unduh untuk menyimpan satu atau semua halaman. |
+| **Pembaca komik** | Pilih **Geser** atau **Gulir**, gunakan penggeser halaman di bawah, lalu ketuk ikon unduh untuk menyimpan satu atau semua halaman. |
 | **Sampah** | Pulihkan file yang masih diperlukan sebelum membuat cadangan. |
 | **Pengaturan** | Kelola PIN, biometrik, berbagi, cadangan, bahasa, dan pembaruan. Tersedia bahasa Indonesia, Inggris, Spanyol, Jerman, Mandarin, dan Jepang. |
 
@@ -49,18 +49,20 @@ Di **Pengaturan**, tombol **ⓘ** berada di atas sisi kanan kartu **Buat Backup*
 
 ### Membaca komik
 
-CBZ adalah arsip ZIP berisi halaman gambar. Astra Vault mengurutkan nomor halaman secara alami, sehingga halaman 2 muncul sebelum 10. Pembaca menyiapkan halaman terdekat saat kamu berhenti menggulir. Sampul menggunakan satu bingkai agar daftar koleksi tidak memutar banyak animasi.
+Pembaca mendukung CBZ, ZIP berisi gambar, serta CBR tanpa kata sandi. CBR memerlukan ruang sementara untuk menyiapkan halaman. Arsip yang hanya berisi dokumen atau folder kosong tidak bisa ditampilkan. PDF masuk kategori **Komik**. Geser untuk berganti halaman PDF dan cubit layar untuk memperbesar tampilan.
+
+Untuk komik bergambar, Astra Vault mengurutkan nomor halaman secara alami, sehingga halaman 2 muncul sebelum 10. Pembaca menyiapkan halaman terdekat saat kamu berhenti menggulir. Sampul menggunakan satu bingkai agar daftar koleksi tidak memutar banyak animasi.
 
 Untuk menyimpan halaman, ketuk tombol unduh dan pilih **Halaman saat ini** atau **Semua halaman**. Contohnya, halaman ketiga `Senja.cbz` dengan format WebP akan tersimpan sebagai `Senja-0003.webp`. Pilih lokasi yang hanya dapat diakses orang yang kamu izinkan.
 
 ### Membuka dan mengeluarkan file
 
-- **Pratinjau dari luar** — Pilih **Buka dengan** atau **Bagikan → Astra Vault** untuk melihat JPG, JPEG, PNG, WebP, GIF, atau CBZ. Pratinjau tidak meminta PIN dan hanya menampilkan file yang dibagikan. Tangkapan dan rekaman layar diizinkan di sini.
+- **Pratinjau dari luar** — Pilih **Buka dengan** atau **Bagikan → Astra Vault** untuk melihat JPG, JPEG, PNG, WebP, GIF, video, PDF, CBZ, CBR, atau ZIP berisi gambar. Pratinjau tidak meminta PIN dan hanya menampilkan file yang dibagikan. Tangkapan dan rekaman layar diizinkan di sini.
 - **Ekspor dari brankas** — Pilih **Keluarkan file → Salin** untuk mempertahankan file di brankas. Pilih **Pindahkan** untuk menghapus file dari brankas setelah ekspor berhasil. Hasil ekspor di `Downloads/Astra Vault` dan halaman CBZ yang disimpan bisa dibuka di luar brankas.
 
-Ketuk **Sembunyikan** selama impor, ekspor, atau penyimpanan halaman CBZ untuk berpindah menu. Ketuk indikator progres untuk membuka kembali rinciannya. Biarkan aplikasi tetap berjalan sampai selesai.
+Ketuk **Sembunyikan** selama impor, ekspor, salin-tempel, atau penyimpanan halaman komik untuk berpindah menu. Ketuk indikator progres untuk membuka kembali rinciannya. Biarkan aplikasi tetap berjalan sampai selesai.
 
-**Batas pratinjau eksternal** · Gambar hingga 64 MiB dan 100 megapiksel, CBZ hingga 512 MiB dengan maksimal 4.000 entri dan total isi hingga 1 GiB. Pemutar WebP animasi eksternal memerlukan Android 9 ke atas.
+**Batas pratinjau eksternal** · Gambar hingga 64 MiB dan 100 megapiksel, PDF dan arsip hingga 512 MiB. Arsip dibatasi 4.000 entri dan maksimal 1 GiB data halaman. Video diputar langsung dari sumber dan dukungan codec mengikuti perangkat. Pemutar WebP animasi eksternal memerlukan Android 9 ke atas.
 
 ## Berbagi file
 
@@ -143,7 +145,7 @@ Kotlin dan Jetpack Compose membentuk antarmuka Android. Media3 menangani video, 
 
 Laporkan masalah melalui [Issues](https://github.com/Dywxsh/Private-vault/issues) dengan versi aplikasi, versi Android, langkah untuk mengulang masalah, dan hasil yang terlihat. Jangan lampirkan PIN, kata sandi atau file pribadi. Untuk laporan privat, ikuti [panduan keamanan Astra Vault](https://astravault.spiffychili128.chatgpt.site/keamanan.html).
 
-Kode asli menggunakan [Apache License 2.0](LICENSE). Lihat [atribusi pihak ketiga](https://astravault.spiffychili128.chatgpt.site/lisensi.html) untuk dependensi. Jika ingin mendukung pengembangan, kunjungi [SociaBuzz](https://sociabuzz.com/dywxsh).
+Kode asli menggunakan [Apache License 2.0](LICENSE). Lihat [atribusi pihak ketiga](https://astravault.spiffychili128.chatgpt.site/lisensi.html) untuk dependensi. Pembaca CBR memakai [libarchive-android 1.1.6](https://github.com/zhanghai/libarchive-android) dengan binding Apache-2.0 dan [libarchive](https://github.com/libarchive/libarchive/blob/master/COPYING). Jika ingin mendukung pengembangan, kunjungi [SociaBuzz](https://sociabuzz.com/dywxsh).
 
 ---
 
