@@ -1,0 +1,38 @@
+name: Astra Vault iOS
+on:
+  push:
+    branches: [feature/astra-vault-ios]
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  pull_request:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Generate project
+        working-directory: ios
+        run: |
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Test on iPhone simulator
+        working-directory: ios
+        run: |
+          set -eo pipefail
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import sys, json
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime, group in devices.items() if ".iOS-" in runtime for d in group if d["name"].startswith("iPhone")))
+          ')
+          xcodebuild test -project AstraVault.xcodeproj -scheme AstraVault \
+            -destination "platform=iOS Simulator,id=$device" \
+            -parallel-testing-enabled NO -quiet
