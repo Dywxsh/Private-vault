@@ -15,7 +15,7 @@ import javax.crypto.spec.SecretKeySpec
 class WrongBackupPasswordException : IOException("Password salah atau file backup rusak")
 
 /**
- * Format backup Dhika App (.dhikabak).
+ * Format backup Astra Vault (.dhikabak).
  *
  * Kunci Android Keystore yang melindungi brankas TIDAK ikut terbawa saat aplikasi dihapus/dipasang ulang,
  * karena itu backup dienkripsi ulang dengan kunci yang diturunkan dari password pengguna:
@@ -109,8 +109,8 @@ object BackupCrypto {
         private var eof = false
 
         init {
-            val magic = readFully(input, MAGIC.size) ?: throw IOException("Bukan file backup Dhika App")
-            if (!magic.contentEquals(MAGIC)) throw IOException("Bukan file backup Dhika App")
+            val magic = readFully(input, MAGIC.size) ?: throw IOException("Bukan file backup Astra Vault")
+            if (!magic.contentEquals(MAGIC)) throw IOException("Bukan file backup Astra Vault")
             val salt = readFully(input, 16) ?: throw IOException("File backup rusak")
             System.arraycopy(readFully(input, 8) ?: throw IOException("File backup rusak"), 0, prefix, 0, 8)
             val iterations = toInt(readFully(input, 4) ?: throw IOException("File backup rusak"))

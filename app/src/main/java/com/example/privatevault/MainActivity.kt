@@ -1,6 +1,9 @@
 package com.example.privatevault
 
 import android.os.Bundle
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
@@ -85,7 +88,7 @@ class MainActivity : FragmentActivity() {
                             checkingUpdates = false
                             result.onSuccess { update ->
                                 if (update != null) availableUpdate = update
-                                else Toast.makeText(this@MainActivity, "Aplikasi sudah menggunakan versi terbaru.", Toast.LENGTH_LONG).show()
+                                else Toast.makeText(this@MainActivity, tr("Aplikasi sudah menggunakan versi terbaru."), Toast.LENGTH_LONG).show()
                             }.onFailure {
                                 checkFailed = true
                             }
@@ -139,6 +142,9 @@ class MainActivity : FragmentActivity() {
                 } else {
                     val catalog = remember(repo, version) { VaultCatalog() }
                     val homeScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+                    val stripScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+                    val directoryScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+                    var directoryOpen by remember { mutableStateOf(false) }
                     var requestImport by remember { mutableStateOf(false) }
                     val rootTab = screen == Screen.Home || screen == Screen.RootFiles || screen == Screen.Fav || screen == Screen.Settings
                     val frost = if (rootTab) rememberDockFrost() else null
@@ -152,24 +158,19 @@ class MainActivity : FragmentActivity() {
                             }
                         }
                     ) { outerPadding ->
-                        val entry = remember(screen) { androidx.compose.animation.core.Animatable(if (rootTab) 0f else 1f) }
-                        LaunchedEffect(screen) {
-                            if (rootTab) entry.animateTo(1f, androidx.compose.animation.core.tween(210))
-                        }
                         // Keep the dock over the scrolling viewport. Only the last item needs clearance.
                         val viewport = if (rootTab) Modifier.padding(top = outerPadding.calculateTopPadding())
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                         else Modifier.padding(outerPadding)
-                        Box(Modifier.fillMaxSize().then(frost?.source ?: Modifier).then(viewport).skyBackdrop().graphicsLayer {
-                            alpha = 0.72f + 0.28f * entry.value
-                        }) {
+                        Box(Modifier.fillMaxSize().then(frost?.source ?: Modifier).then(viewport).skyBackdrop()) {
                             when (val s = screen) {
                                 Screen.Home -> HomeScreen(repo, version,
                                     { screen = Screen.Folder(it) },
                                     { file, files -> screen = Screen.View(files, files.indexOfFirst { it.file == file.file }.coerceAtLeast(0), Screen.Home) },
                                     { screen = Screen.Fav }, { screen = Screen.Settings }, { screen = Screen.Trash }, { screen = Screen.RootFiles }, changed,
                                     showBottomNav = false,
-                                    catalog = catalog, listState = homeScroll, requestImport = requestImport, onImportHandled = { requestImport = false },
+                                    catalog = catalog, listState = homeScroll, stripScroll = stripScroll, directoryScroll = directoryScroll,
+                                    directoryOpen = directoryOpen, setDirectoryOpen = { directoryOpen = it }, requestImport = requestImport, onImportHandled = { requestImport = false },
                                     onOpenSearch = { searchState.reset(); screen = Screen.Search })
                                 Screen.Settings -> SettingsScreen(pm, repo, changed, { screen = Screen.Home }, checkUpdatesManually, checkingUpdates)
                                 Screen.Trash -> TrashScreen(repo, { screen = Screen.Home }, changed)
@@ -223,6 +224,7 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         loadLanguage(this)
+        nightMode = getSharedPreferences("appearance", 0).getBoolean("dark", false)
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         // Only external documents may be captured. The vault window stays secure.
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
@@ -247,7 +249,7 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
                         Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(insets)) { index ->
                         var controls by remember { mutableStateOf(true) }
                         Box(Modifier.fillMaxSize(), Alignment.Center) {
-                            Preview(sources[index], controls) { controls = it }
+                            Preview(sources[index], pager.currentPage == index, controls) { controls = it }
                         }
                     }
                     OpsHost(PreviewOps)
@@ -256,24 +258,86 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
         }
     }
 
+    private class PreviewError(message: String) : Exception(message)
+    private data class Document(val file: File, val animation: Drawable? = null, val name: String = file.name)
+
+    // RIFF size occupies bytes 4..7. The provider's name and MIME can be generic.
+    private fun isAnimatedWebP(file: File): Boolean = file.inputStream().use {
+        val header = ByteArray(21)
+        if (it.read(header) != header.size) return false
+        String(header, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+            String(header, 8, 8, Charsets.US_ASCII) == "WEBPVP8X" &&
+            (header[20].toInt() and 0x02) != 0
+    }
+
+    private fun checkDimensions(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) throw PreviewError(tr("Dimensi gambar tidak terbaca."))
+        if (width.toLong() * height > 100_000_000L)
+            throw PreviewError(tr("Resolusi gambar melebihi 100 megapiksel."))
+    }
+
+    @androidx.annotation.RequiresApi(28)
+    private fun webP(file: File): Document {
+        // Do not gate animated WebP on a still-bitmap bounds probe.
+        val drawable = try {
+            ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                if (info.mimeType != "image/webp") throw PreviewError(tr("Format WebP tidak valid."))
+                val size = info.size
+                checkDimensions(size.width, size.height)
+                val edge = maxOf(size.width, size.height)
+                if (edge > 2048) decoder.setTargetSampleSize((edge + 2047) / 2048)
+            }
+        } catch (e: java.io.IOException) {
+            throw PreviewError(tr("WebP tidak dapat didekode. Coba unduh ulang file asli."))
+        }
+        if (drawable !is AnimatedImageDrawable)
+            throw PreviewError(tr("Perangkat tidak dapat memutar animasi WebP ini."))
+        drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+        return Document(file, drawable)
+    }
+
     @Composable
-    private fun Preview(uri: Uri, controls: Boolean, showControls: (Boolean) -> Unit) {
-        var ready by remember { mutableStateOf<File?>(null) }
-        var failed by remember { mutableStateOf(false) }
+    private fun Preview(uri: Uri, active: Boolean, controls: Boolean, showControls: (Boolean) -> Unit) {
+        var ready by remember(uri) { mutableStateOf<Document?>(null) }
+        var error by remember(uri) { mutableStateOf<String?>(null) }
         val prefs = remember { getSharedPreferences("appearance", 0) }
         var vertical by remember { mutableStateOf(prefs.getBoolean("externalVertical", true)) }
+        var video by remember(uri) { mutableStateOf(false) }
+        var label by remember(uri) { mutableStateOf("") }
         LaunchedEffect(uri) {
             var temp: File? = null
             try {
                 ready = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val name = runCatching {
+                        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                            null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+                    }.getOrNull()?.substringAfterLast('/')?.take(256)
+                    val mime = runCatching { contentResolver.getType(uri) }.getOrNull()
+                    if (mime?.startsWith("video/") == true ||
+                        (name != null && VaultFile(File(name)).type == MediaType.VIDEO) ||
+                        intent.type?.startsWith("video/") == true) {
+                        label = name ?: tr("Video")
+                        video = true
+                        return@withContext null
+                    }
                     val dir = File(cacheDir, "preview").apply { mkdirs() }
                     dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86400000L }?.forEach { it.delete() }
                     val input = requireNotNull(contentResolver.openInputStream(uri)).buffered()
                     input.use {
-                        input.mark(4)
-                        val comic = input.read() == 80 && input.read() == 75
+                        input.mark(8)
+                        val header = ByteArray(5)
+                        java.io.DataInputStream(input).readFully(header)
                         input.reset()
-                        val file = File.createTempFile("preview", if (comic) ".cbz" else ".img", dir)
+                        val magic = String(header, Charsets.US_ASCII)
+                        val ext = when {
+                            magic.startsWith("PK") -> "cbz"
+                            magic.startsWith("Rar!") -> "cbr"
+                            magic == "%PDF-" -> "pdf"
+                            else -> "img"
+                        }
+                        val comic = ext != "img"
+                        label = name ?: if (comic) "Dokumen.$ext" else tr("Foto")
+                        val file = File.createTempFile("preview", ".$ext", dir)
                         temp = file
                         file.outputStream().use { out ->
                             val buffer = ByteArray(65536)
@@ -283,11 +347,18 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
                                 val n = input.read(buffer)
                                 if (n < 0) break
                                 bytes += n
-                                require(bytes <= if (comic) 536870912L else 67108864L)
+                                if (bytes > (if (comic) 536870912L else 67108864L))
+                                    throw PreviewError(if (comic) tr("Dokumen melebihi 512 MiB.") else tr("Gambar melebihi 64 MiB."))
                                 out.write(buffer, 0, n)
                             }
                         }
-                        if (comic) java.util.zip.ZipFile(file).use { zip ->
+                        if (file.length() == 0L) throw PreviewError(tr("File kosong. Coba unduh ulang."))
+                        if (!comic && isAnimatedWebP(file)) {
+                            if (Build.VERSION.SDK_INT < 28)
+                                throw PreviewError(tr("Pemutar WebP animasi memerlukan Android 9 atau lebih baru."))
+                            return@withContext webP(file)
+                        }
+                        if (ext == "cbz") java.util.zip.ZipFile(file).use { zip ->
                             require(zip.size() in 1..4000)
                             var total = 0L
                             for (entry in zip.entries()) {
@@ -295,30 +366,61 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
                                 total += entry.size
                                 require(total <= 1073741824L)
                             }
-                            require(ComicPages.pages(zip).isNotEmpty())
-                        } else {
+                            if (ComicPages.pages(zip).isEmpty()) throw PreviewError(tr("Arsip tidak berisi halaman gambar."))
+                        } else if (!comic) {
                             val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                             android.graphics.BitmapFactory.decodeFile(file.path, bounds)
-                            require(bounds.outMimeType in listOf("image/jpeg", "image/png", "image/gif", "image/webp"))
-                            require(bounds.outWidth.toLong() * bounds.outHeight in 1..100000000L)
+                            if (bounds.outMimeType !in listOf("image/jpeg", "image/png", "image/gif", "image/webp"))
+                                throw PreviewError(tr("Format gambar tidak dikenali atau file rusak."))
+                            checkDimensions(bounds.outWidth, bounds.outHeight)
                         }
-                        file
+                        Document(file, name = label)
                     }
                 }
                 kotlinx.coroutines.awaitCancellation()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { failed = true }
+            catch (e: PreviewError) { error = e.message }
+            catch (_: SecurityException) { error = tr("Izin baca ditolak. Bagikan ulang dari aplikasi asal.") }
+            catch (_: java.io.FileNotFoundException) { error = tr("File tidak tersedia. Simpan di perangkat lalu buka lagi.") }
+            catch (_: java.util.zip.ZipException) { error = tr("Arsip CBZ tidak dapat dibaca.") }
+            catch (_: java.io.IOException) { error = tr("Gagal membaca atau menyalin file. Periksa ruang penyimpanan.") }
+            catch (_: Exception) { error = tr("File tidak didukung atau isi arsip tidak valid.") }
             finally { temp?.delete() }
         }
-        val file = ready
+        val file = ready?.file
         when {
-            failed -> Text("File tidak didukung, terlalu besar, atau tidak dapat dibaca.", color = Color.White)
+            error != null -> Text(error.orEmpty(), Modifier.padding(24.dp), color = Color.White)
+            video -> {
+                val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+                    android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                VideoPlayer(uri, "external:$uri", active, controls, showControls, landscape) {
+                    requestedOrientation = if (landscape) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                        else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
+            }
             file == null -> CircularProgressIndicator()
-            file.extension == "cbz" -> CbzReader(file, null, null, vertical, {
+            file.extension in setOf("cbz", "cbr", "pdf") -> CbzReader(file, null, null, vertical, {
                 vertical = it
                 prefs.edit().putBoolean("externalVertical", it).apply()
-            }, fullscreen = true, onInteraction = { showControls(false) }, controlsVisible = controls, onToggleControls = { showControls(!controls) })
-            else -> ZoomImage(file)
+            }, displayName = ready?.name ?: "Komik.cbz", fullscreen = true, onInteraction = { showControls(false) }, controlsVisible = controls, onToggleControls = { showControls(!controls) })
+            else -> ZoomImage(file, animation = ready?.animation,
+                onInteraction = { showControls(false) }, onTap = { showControls(!controls) })
+        }
+        Box(Modifier.fillMaxSize()) {
+            androidx.compose.animation.AnimatedVisibility(controls, Modifier.align(Alignment.TopStart),
+                enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val shape = androidx.compose.foundation.shape.CircleShape
+                    IconButton(onClick = { finish() }, modifier = Modifier.background(Color(0xCC101827), shape)) {
+                        Icon(Icons.Default.ArrowBack, tr("Kembali"), tint = Color.White)
+                    }
+                    if (label.isNotBlank()) Text(label,
+                        Modifier.padding(start = 10.dp).weight(1f, fill = false)
+                            .background(Color(0xCC101827), shape).padding(horizontal = 16.dp, vertical = 11.dp),
+                        color = Color.White, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }

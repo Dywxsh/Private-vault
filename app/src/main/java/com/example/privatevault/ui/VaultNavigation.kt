@@ -57,6 +57,12 @@ private val destinations = listOf(
 internal class DockFrost(val source: Modifier, val bounds: Modifier, val supported: Boolean, val clear: () -> Unit = {})
 internal val LocalProgressGlass = staticCompositionLocalOf<DockFrost?> { null }
 
+// The light sky and card can be nearly white. Keep the lower rim visible against both.
+private val dayGlassRim get() = Brush.verticalGradient(listOf(
+    Color(0x99557792), Color(0xAA467599), Color(0xBF305E81)
+))
+private val rimWidth get() = if (nightMode) 1.dp else 1.25.dp
+
 internal val glassTint get() = Card.copy(if (android.os.Build.VERSION.SDK_INT < 31) .92f else if (nightMode) .74f else .70f)
 internal val glassBrush get() = Brush.verticalGradient(listOf(
     glassTint, Card2.copy(if (android.os.Build.VERSION.SDK_INT < 31) .85f else .53f), glassTint
@@ -130,7 +136,7 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                                     Color(0xFF1386DD), Color(0xFF074BA4))), CircleShape)
                                 .border(1.dp, Color(0x88E1FAFF), CircleShape)) {
                                 Icon(Icons.Default.Add, null, Modifier.offset(y = 2.dp).size(32.dp), tint = Color(0x99002F70))
-                                Icon(Icons.Default.Add, "Tambah file", Modifier.size(32.dp), tint = Color.White)
+                                Icon(Icons.Default.Add, tr("Tambah file"), Modifier.size(32.dp), tint = Color.White)
                             }
                         } else {
                             IconButton(onClick = { holiday = true }, modifier = Modifier.size(50.dp)
@@ -138,7 +144,7 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                                     Color(0xFF376CF7), Color(0xFF102852))), CircleShape)
                                 .border(1.dp, Color.White.copy(.85f), CircleShape)) {
                                 androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(
-                                    com.example.privatevault.R.drawable.vault_mark), "Buka sambutan liburan", Modifier.size(36.dp))
+                                    com.example.privatevault.R.drawable.vault_mark), tr("Buka sambutan liburan"), Modifier.size(36.dp))
                             }
                         }
                     }
@@ -146,7 +152,7 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                 val active = screen == page
                 val emphasis by animateFloatAsState(
                     targetValue = if (active) 1f else 0f,
-                    animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f),
+                    animationSpec = tween(155, easing = FastOutSlowInEasing),
                     label = "Tab lift"
                 )
                 val ink = if (active) Accent else MaterialTheme.colorScheme.onSurface.copy(alpha = .88f)
@@ -155,7 +161,7 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                 LaunchedEffect(pulse) {
                     if (pulse > 0) {
                         spread.snapTo(0f)
-                        spread.animateTo(1f, tween(310, easing = LinearOutSlowInEasing))
+                        spread.animateTo(1f, tween(185, easing = LinearOutSlowInEasing))
                     }
                 }
                 val highlight = Accent
@@ -163,17 +169,27 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                     val phase = if (active && pulse == 0) 1f else spread.value
                     val width = (size.width - 4.dp.toPx()).coerceAtLeast(0f) * phase
                     val height = size.height - 4.dp.toPx()
-                    drawRoundRect(highlight.copy(alpha = .29f * (1f - phase * phase) + .17f * emphasis.coerceIn(0f, 1f)),
-                        Offset((size.width - width) / 2f, 2.dp.toPx()),
-                        androidx.compose.ui.geometry.Size(width, height), CornerRadius(height / 2))
+                    if (width > 2.dp.toPx()) {
+                        val origin = Offset((size.width - width) / 2f, 2.dp.toPx())
+                        val area = androidx.compose.ui.geometry.Size(width, height)
+                        val radius = CornerRadius(height / 2)
+                        val power = (.42f * (1f - phase) + emphasis).coerceIn(0f, 1f)
+                        drawRoundRect(Brush.verticalGradient(listOf(
+                            Color.White.copy(.44f * power), highlight.copy(.12f * power),
+                            highlight.copy(.24f * power), Color.White.copy(.16f * power)
+                        )), origin, area, radius)
+                        drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(.8f * power),
+                            highlight.copy(.26f * power), Color.White.copy(.38f * power))),
+                            origin, area, radius, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                    }
                 }.selectable(active, interactionSource = remember { MutableInteractionSource() },
-                    indication = null, role = Role.Tab) { pulse++; select(page) }
+                    indication = null, role = Role.Tab) { pulse++; if (!active) select(page) }
                     .heightIn(min = 52.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
                     Icon(icon, null, tint = ink, modifier = Modifier.graphicsLayer {
-                        scaleX = 1f + 0.14f * emphasis
+                        scaleX = 1f + 0.08f * emphasis
                         scaleY = scaleX
-                        translationY = -3.dp.toPx() * emphasis
+                        translationY = -1.5.dp.toPx() * emphasis
                     })
                     Text(tr(if (page == Screen.Settings) "Setelan" else label), color = ink, style = MaterialTheme.typography.labelSmall, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -194,4 +210,14 @@ internal fun VaultMark(event: Any) {
         androidx.compose.ui.res.painterResource(com.example.privatevault.R.drawable.vault_mark), null,
         Modifier.size(42.dp).graphicsLayer { rotationZ = -9f * lift.value; translationY = -4.dp.toPx() * lift.value }
     )
+}
+
+internal fun Modifier.dockGlass(selected: Boolean = false): Modifier {
+    val tint = if (selected) Accent else Card2
+    return clip(CircleShape).background(glassBrush)
+        .background(Brush.verticalGradient(listOf(
+            Color.White.copy(if (nightMode) .14f else .48f), tint.copy(.12f),
+            tint.copy(if (selected) .32f else .16f), Color.White.copy(.10f))))
+        .border(rimWidth, if (nightMode) Brush.verticalGradient(listOf(Color.White.copy(.78f),
+            Accent.copy(if (selected) .54f else .25f), Color.White.copy(.38f))) else dayGlassRim, CircleShape)
 }

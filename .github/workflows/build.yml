@@ -62,7 +62,7 @@ jobs:
         if: ${{ env.RELEASE_TAG == '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: DhikaApp-debug-apk
+          name: AstraVault-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
@@ -195,17 +195,17 @@ jobs:
               echo "Recovery requires an existing release" >&2
               exit 1
             fi
-            notes="Dhika App v$VERSION_NAME"
-            if [[ "$VERSION_NAME" == "1.5.0" ]]; then
-              notes=$(printf '%s\n' "Dhika App v1.5.0" \
-                "- Cari dan kelola tag untuk banyak file sekaligus." \
-                "- Lihat semua folder dan geser untuk mengedit atau menghapus." \
-                "- Buka gambar dan CBZ dari aplikasi lain dalam pratinjau terpisah." \
+            notes="Astra Vault v$VERSION_NAME"
+            if [[ "$VERSION_NAME" == "1.5.1" ]]; then
+              notes=$(printf '%s\n' "Astra Vault v$VERSION_NAME" \
+                "- Nama dan ikon baru untuk Astra Vault." \
+                "- Pilih beberapa folder untuk ekspor, backup, atau hapus." \
+                "- Pembaruan pembaca CBZ dan pratinjau WebP animasi." \
                 "- Pantau progres impor, ekspor, dan pemulihan backup." \
                 "- Unduh dan verifikasi pembaruan di dalam aplikasi.")
             fi
             gh release create "$tag" "$apk" "$apk.sha256" \
-              --repo "$GITHUB_REPOSITORY" --verify-tag --title "Private Vault v$VERSION_NAME" \
+              --repo "$GITHUB_REPOSITORY" --verify-tag --title "Astra Vault v$VERSION_NAME" \
               --generate-notes --notes "$(printf '%s\n\nversionCode: %s\n' "$notes" "$VERSION_CODE")"
             exit 0
           fi

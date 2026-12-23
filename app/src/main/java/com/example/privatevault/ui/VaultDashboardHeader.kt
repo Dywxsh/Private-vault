@@ -32,30 +32,30 @@ internal fun VaultDashboardHeader(
     val cardInk = when (tone) { 1 -> Color.White; 2 -> Color(0xFF102031); else -> ink }
     var palette by remember { mutableStateOf(false) }
     val searchGlass = rememberDockFrost()
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(
             Modifier.fillMaxWidth().onSizeChanged {
                 if (it.height > 0) onAspect(it.width.toFloat() / it.height)
-            }.clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp, bottomStart = 30.dp, bottomEnd = 10.dp)).snowTrim()
+            }.clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 24.dp, bottomEnd = 10.dp)).snowTrim()
                 .background(Brush.linearGradient(if (nightMode) listOf(Card2, Card, Bg) else listOf(Color(0xFFD3EEFE), Color(0xFFE4F5FF), Color(0xFFF7FCFF))))
         ) {
             if (background != null) {
-                CardPhoto(background, Modifier.matchParentSize().then(searchGlass.source).blur(2.dp))
+                CardPhoto(background, Modifier.matchParentSize().then(searchGlass.source))
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x18FFFFFF), Color(0x440A2638)))))
             }
-            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Brankas saya"), Modifier.weight(1f), color = cardInk, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)
+                    Text(tr("Brankas saya"), Modifier.weight(1f), color = cardInk, fontSize = 27.sp, lineHeight = 33.sp, fontWeight = FontWeight.Bold)
                     FilledTonalIconButton(onClick = onEditBackground, modifier = Modifier.size(42.dp)) {
-                        Icon(Icons.Default.Edit, "Ubah foto latar Brankas saya", tint = ink)
+                        Icon(Icons.Default.Edit, tr("Ubah foto latar Brankas saya"), tint = ink)
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (ready) "$count ${tr("file")}  ·  $folders ${tr("folder")}" else tr("Memuat koleksi…"), color = cardInk, modifier = Modifier.weight(1f))
+                    Text(if (ready) "$count ${tr("file")}  ·  $folders ${tr("folder")}" else tr("Memuat koleksi…"), color = cardInk, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     Box {
-                        FilledTonalIconButton({ palette = true }, Modifier.size(42.dp)) { Icon(Icons.Default.Palette, "Warna teks kartu") }
+                        FilledTonalIconButton({ palette = true }, Modifier.size(42.dp)) { Icon(Icons.Default.Palette, tr("Warna teks kartu")) }
                         GlassActions(palette, { palette = false }) {
-                            listOf("Ikuti tema", "Putih", "Biru gelap").forEachIndexed { i, label ->
+                            listOf(tr("Ikuti tema"), tr("Putih"), tr("Biru gelap")).forEachIndexed { i, label ->
                                 DropdownMenuItem(text = { Text(label) }, onClick = {
                                     tone = i
                                     prefs.edit().putInt("cardInk", i).apply()
@@ -65,22 +65,22 @@ internal fun VaultDashboardHeader(
                         }
                     }
                 }
-                Surface(onClick = search, modifier = Modifier.then(searchGlass.bounds).border(1.dp, Line.copy(.65f), CircleShape), color = Card.copy(.76f), shape = CircleShape) {
+                Surface(onClick = search, modifier = Modifier.then(searchGlass.bounds).dockGlass(), color = Color.Transparent, shape = CircleShape) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Search, null, tint = ink)
                         Spacer(Modifier.width(10.dp))
-                        Text(tr("Cari file atau tag"), color = ink)
+                        Text(tr("Cari file atau tag"), color = ink, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).border(1.dp, Line.copy(.7f), RoundedCornerShape(20.dp))) {
-        Surface(onClick = favorites, shape = RoundedCornerShape(20.dp), color = Card2.copy(.78f)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Favorite, null, tint = Color(0xFF0075AF))
-                Text(tr("Favorit"), color = ink, modifier = Modifier.weight(1f).padding(start = 12.dp), fontWeight = FontWeight.SemiBold)
-                Icon(Icons.Default.ChevronRight, null, tint = Muted)
-            }
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).border(1.dp, Line.copy(.7f), RoundedCornerShape(16.dp))) {
+            Surface(onClick = favorites, shape = RoundedCornerShape(16.dp), color = Card2.copy(.78f)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Favorite, null, tint = Color(0xFF0075AF))
+                    Text(tr("Favorit"), color = ink, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f).padding(start = 12.dp), fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                }
             }
         }
     }
@@ -110,11 +110,11 @@ internal fun HomeGreeting(onTrash: () -> Unit) {
                 drawCircle(light, 2.6.dp.toPx(), point)
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 76.dp),
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 60.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text(tr(greeting), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall,
+            Text(tr(greeting), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold)
-            FilledTonalIconButton(onClick = onTrash) { Icon(Icons.Default.DeleteOutline, "Sampah") }
+            FilledTonalIconButton(onClick = onTrash) { Icon(Icons.Default.DeleteOutline, tr("Sampah")) }
         }
     }
 }

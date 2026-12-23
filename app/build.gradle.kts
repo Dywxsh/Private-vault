@@ -10,7 +10,7 @@ android {
     buildToolsVersion = "35.0.0"
     defaultConfig {
         applicationId = "com.dhika.app"
-        minSdk = 26; targetSdk = 35; versionCode = 22; versionName = "1.5.0"
+        minSdk = 26; targetSdk = 35; versionCode = 23; versionName = "1.5.1"
     }
     signingConfigs {
         create("release") {
@@ -32,6 +32,7 @@ android {
     buildFeatures { compose = true }
 }
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("com.google.android.play:app-update:2.1.0")
     constraints {
         implementation("com.google.guava:guava:33.8.0-android") {
@@ -50,6 +51,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-ui:1.4.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("me.zhanghai.android.libarchive:library:1.1.6")
     implementation("io.coil-kt:coil-gif:2.7.0")
 }
 
@@ -58,8 +60,26 @@ val launcherResources = layout.buildDirectory.dir("generated/dhikaRes")
 val prepareLauncher = tasks.register("prepareLauncher") {
     val artwork = file("launcher.b64")
     inputs.file(artwork)
+    // Only the launcher has extra breathing room. In-app artwork keeps its size.
+    val adaptive = """
+        <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+            <background android:drawable="@color/launcher_ink"/>
+            <foreground>
+                <inset android:drawable="@drawable/dhika_holiday" android:inset="25%"/>
+            </foreground>
+        </adaptive-icon>
+    """.trimIndent()
+    inputs.property("adaptive", adaptive)
     outputs.dir(launcherResources)
     doLast {
+        launcherResources.get().file("mipmap-anydpi-v26/dhika_launcher.xml").asFile.apply {
+            parentFile.mkdirs()
+            writeText(adaptive)
+        }
+        launcherResources.get().file("values/launcher.xml").asFile.apply {
+            parentFile.mkdirs()
+            writeText("""<resources><color name="launcher_ink">#0F131E</color></resources>""")
+        }
         launcherResources.get().file("drawable-xxxhdpi/dhika_holiday.webp").asFile.apply {
             parentFile.mkdirs()
             writeBytes(Base64.getMimeDecoder().decode(artwork.readText()))

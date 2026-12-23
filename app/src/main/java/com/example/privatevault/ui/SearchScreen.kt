@@ -39,7 +39,6 @@ import com.example.privatevault.data.VaultFile
 import com.example.privatevault.data.VaultRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Seluruh keadaan pencarian disimpan di MainActivity agar tetap ada saat berpindah ke viewer. */
@@ -128,7 +127,6 @@ fun SearchScreen(
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    val scope = rememberCoroutineScope()
     val exportFiles = rememberExportUi(repo, onChanged)
 
     val all by produceState(state.cachedAll, version) {
@@ -213,7 +211,7 @@ fun SearchScreen(
             if (selecting) {
                 TopAppBar(
                     title = { Text("${sel.size} ${tr("dipilih")}") },
-                    navigationIcon = { IconButton({ keepSelection = false; sel.clear() }) { Icon(Icons.Default.Close, "Batal pilih") } },
+                    navigationIcon = { IconButton({ keepSelection = false; sel.clear() }) { Icon(Icons.Default.Close, tr("Batal pilih")) } },
                     actions = {
                         IconButton({ val allSelected = sel.size == results.size && sel.toSet().containsAll(results)
                         sel.clear()
@@ -222,7 +220,7 @@ fun SearchScreen(
                     }) { ChecklistIcon(sel.size == results.size) }
                         IconButton(enabled = sel.isNotEmpty(), onClick = { sel.forEach { repo.setFav(it, true) }; sel.clear(); onChanged() }) { Icon(Icons.Default.Favorite, tr("Favorit")) }
                         Box {
-                            FilledTonalIconButton(enabled = sel.isNotEmpty(), onClick = { selMenu = true }) { Icon(Icons.Default.MoreVert, "Tindakan lain") }
+                            FilledTonalIconButton(enabled = sel.isNotEmpty(), onClick = { selMenu = true }) { Icon(Icons.Default.MoreVert, tr("Tindakan lain")) }
                             GlassActions(selMenu, { selMenu = false }) {
                             DropdownMenuItem(text = { Text(tr("Kelola tag")) }, leadingIcon = { Icon(Icons.Default.Label, null) },
                                 onClick = { selMenu = false; editingTags = true })
@@ -246,7 +244,7 @@ fun SearchScreen(
                             leadingIcon = { Icon(Icons.Default.Search, null) },
                             trailingIcon = {
                                 if (state.query.isNotEmpty()) IconButton({ state.query = ""; runCatching { focusRequester.requestFocus() } }) {
-                                    Icon(Icons.Default.Close, "Hapus pencarian")
+                                    Icon(Icons.Default.Close, tr("Hapus pencarian"))
                                 }
                             },
                             singleLine = true, shape = RoundedCornerShape(18.dp),
@@ -271,18 +269,18 @@ fun SearchScreen(
                         "en" -> "Similar names"; "de" -> "Ähnliche Namen"; "es" -> "Nombres similares"
                         "zh" -> "相似文件名"; "ja" -> "類似ファイル名"; else -> "Nama serupa"
                     }) })
-                listOf<Pair<MediaType?, String>>(null to tr("Semua"), MediaType.PHOTO to tr("Foto"), MediaType.VIDEO to "Video", MediaType.COMIC to tr("Komik")).forEach { (type, label) ->
+                listOf<Pair<MediaType?, String>>(null to tr("Semua"), MediaType.PHOTO to tr("Foto"), MediaType.VIDEO to tr("Video"), MediaType.COMIC to tr("Komik")).forEach { (type, label) ->
                     val n = if (type == null) matchesAll.size else (counts[type] ?: 0)
                     FilterChip(selected = state.filter == type, onClick = { state.filter = type }, label = { Text("$label $n") })
                 }
             }
             when {
-                similar && results.isEmpty() -> SearchHint("Tidak ada kelompok yang cocok",
-                    "Contoh satu kelompok adalah foto.jpg, foto_1.jpg dan foto (2).jpg. Coba hapus kata pencarian atau ubah jenis file.")
+                similar && results.isEmpty() -> SearchHint(tr("Tidak ada kelompok yang cocok"),
+                    tr("Contoh satu kelompok adalah foto.jpg, foto_1.jpg dan foto (2).jpg. Coba hapus kata pencarian atau ubah jenis file."))
                 query.isEmpty() && !similar -> SearchHint(tr("Ketik untuk mencari"), tr("Cari nama file, folder, atau tag. Pilih beberapa foto lalu buka Kelola tag untuk menandainya sekaligus."))
-                results.isEmpty() && folders.isEmpty() -> SearchHint(tr("Tidak ada hasil"), "Tidak ada file yang cocok dengan “$query”. Coba kata lain atau ubah filter jenis.")
+                results.isEmpty() && folders.isEmpty() -> SearchHint(tr("Tidak ada hasil"), tr("Tidak ada file yang cocok dengan “%s”. Coba kata lain atau ubah filter jenis.").format(query))
                 else -> {
-                    if (similar) Text("${sections.size} kelompok · ${results.size} file. Isi file bisa berbeda.",
+                    if (similar) Text(tr("%d kelompok · %d file. Isi file bisa berbeda.").format(sections.size, results.size),
                         color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
                     else Text("${results.size + (if (selecting) 0 else folders.size)} ${tr("hasil")}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
                     Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -336,14 +334,15 @@ fun SearchScreen(
 
     if (confirmDelete) VaultDialog(
         onDismissRequest = { confirmDelete = false },
-        title = { Text("Pindahkan ${sel.size} file ke Sampah?") },
+        title = { Text(tr("Pindahkan %d file ke Sampah?").format(sel.size)) },
         text = { Text(tr("File bisa dipulihkan dari menu Sampah.")) },
         confirmButton = {
             ConfirmButton(tr("Pindahkan"), destructive = true) {
                 confirmDelete = false
-                val chosen = sel.toList()
-                sel.clear()
-                scope.launch { withContext(Dispatchers.IO) { chosen.forEach { repo.delete(it) } }; onChanged() }
+                if (Ops.running) Ops.showProgress() else {
+                    trashFiles(repo, sel.toList(), onChanged)
+                    sel.clear()
+                }
             }
         },
         dismissButton = { CancelButton(tr("Batal")) { confirmDelete = false } }

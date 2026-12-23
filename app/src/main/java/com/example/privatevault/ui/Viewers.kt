@@ -59,6 +59,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.Player
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlin.math.roundToInt
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
@@ -71,8 +72,6 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
 import java.util.zip.ZipFile
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -115,25 +114,25 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
 
     if (confirmDelete) VaultDialog(
         onDismissRequest = { confirmDelete = false },
-        title = { Text("Hapus file?") },
-        text = { Text("File akan dipindahkan ke Sampah selama 30 hari.") },
-        confirmButton = { ConfirmButton("Hapus", destructive = true) {
+        title = { Text(tr("Hapus file?")) },
+        text = { Text(tr("File akan dipindahkan ke Sampah selama 30 hari.")) },
+        confirmButton = { ConfirmButton(tr("Hapus"), destructive = true) {
             confirmDelete = false
             scope.launch { withContext(Dispatchers.IO) { repo.delete(current) }; onChanged(); onBack() }
         } },
-        dismissButton = { CancelButton("Batal") { confirmDelete = false } }
+        dismissButton = { CancelButton(tr("Batal")) { confirmDelete = false } }
     )
     if (infoVisible) VaultDialog(
         onDismissRequest = { infoVisible = false },
-        title = { Text("Informasi File") },
+        title = { Text(tr("Informasi File")) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Nama: ${current.name}")
-            Text("Jenis: ${current.file.extension.uppercase()}")
-            Text("Ukuran: ${android.text.format.Formatter.formatShortFileSize(LocalContext.current, current.file.length())}")
-            Text("Lokasi: ${current.file.parentFile?.name ?: "Penyimpanan"}")
-            Text("Diubah: ${java.util.Date(current.file.lastModified())}")
+            Text("${tr("Nama")}: ${current.name}")
+            Text("${tr("Jenis")}: ${current.file.extension.uppercase()}")
+            Text("${tr("Ukuran")}: ${android.text.format.Formatter.formatShortFileSize(LocalContext.current, current.file.length())}")
+            Text("${tr("Lokasi")}: ${current.file.parentFile?.name ?: tr("Penyimpanan")}")
+            Text("${tr("Diubah")}: ${java.util.Date(current.file.lastModified())}")
         } },
-        confirmButton = { ConfirmButton("Tutup") { infoVisible = false } }
+        confirmButton = { ConfirmButton(tr("Tutup")) { infoVisible = false } }
     )
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -166,10 +165,10 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
                         MediaType.PHOTO -> ZoomImage(plain,
                             onInteraction = { controlsVisible = false },
                             onTap = { controlsVisible = !controlsVisible })
-                        MediaType.VIDEO -> VideoPlayer(plain, positionKey = f.file.absolutePath, active = pager.currentPage == page,
+                        MediaType.VIDEO -> VideoPlayer(android.net.Uri.fromFile(plain), positionKey = f.file.absolutePath, active = pager.currentPage == page,
                             controlsVisible = controlsVisible, onControlsChange = { controlsVisible = it },
                             landscape = landscape, onToggleOrientation = toggleOrientation)
-                        MediaType.COMIC -> CbzReader(plain,
+                        MediaType.COMIC -> CbzReader(plain, displayName = f.name,
                             previous = neighbors.first?.let { index -> { jump(index) } },
                             next = neighbors.second?.let { index -> { jump(index) } },
                             verticalMode = scrollComics, setVertical = { scrollComics = it },
@@ -181,7 +180,7 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
                                 scope.launch {
                                     val ok = withContext(Dispatchers.IO) { repo.setComicCover(current, entry) }
                                     android.widget.Toast.makeText(ctx,
-                                        if (ok) "Sampul CBZ berhasil diperbarui" else "Gagal menyimpan sampul CBZ",
+                                        if (ok) tr("Sampul CBZ berhasil diperbarui") else tr("Gagal menyimpan sampul CBZ"),
                                         android.widget.Toast.LENGTH_SHORT).show()
                                     if (ok) onChanged()
                                 }
@@ -189,7 +188,7 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
                         null -> Unit
                     }
                 } else Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    if (!opened.first) CircularProgressIndicator() else Text("File tidak dapat dibuka", color = Color.White)
+                    if (!opened.first) CircularProgressIndicator() else Text(tr("File tidak dapat dibuka"), color = Color.White)
                 }
             }
         }
@@ -203,7 +202,7 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
                     onClick = onBack,
                     modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
                         .background(Color(0xAA101827), androidx.compose.foundation.shape.CircleShape)
-                ) { Icon(Icons.Default.ArrowBack, "Kembali", tint = Color.White) }
+                ) { Icon(Icons.Default.ArrowBack, tr("Kembali"), tint = Color.White) }
                 Row(
                     Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
                         .background(Color(0xCC111827), androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
@@ -215,19 +214,19 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
                         favorite = !favorite
                         repo.setFav(current, favorite)
                         onChanged()
-                    }) { Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favorit", tint = if (favorite) Color(0xFFFF6685) else Color.White) }
+                    }) { Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, tr("Favorit"), tint = if (favorite) Color(0xFFFF6685) else Color.White) }
                     if (current.type != MediaType.COMIC) IconButton(onClick = { export(listOf(current)) }, enabled = !Ops.running) {
-                        Icon(Icons.Default.FileDownload, "Keluarkan file", tint = Color.White)
+                        Icon(Icons.Default.FileDownload, tr("Keluarkan file"), tint = Color.White)
                     }
-                    IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Hapus", tint = Color.White) }
-                    IconButton(onClick = { infoVisible = true }) { Icon(Icons.Default.Info, "Informasi", tint = Color.White) }
+                    IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, tr("Hapus"), tint = Color.White) }
+                    IconButton(onClick = { infoVisible = true }) { Icon(Icons.Default.Info, tr("Informasi"), tint = Color.White) }
                 }
                 // Tombol putar layar (portrait <-> landscape), berguna saat rotasi otomatis di HP mati.
                 IconButton(
                     onClick = toggleOrientation,
                     modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
                         .background(Color(0xAA101827), androidx.compose.foundation.shape.CircleShape)
-                ) { Icon(Icons.Default.ScreenRotation, "Putar layar", tint = Color.White) }
+                ) { Icon(Icons.Default.ScreenRotation, tr("Putar layar"), tint = Color.White) }
                 // Penghitung file hanya untuk foto; video dan komik punya kontrol sendiri di bagian bawah.
                 if (safeFiles.size > 1 && current.type == MediaType.PHOTO) Text(
                     "${pager.currentPage + 1} / ${safeFiles.size}",
@@ -242,28 +241,26 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
 }
 
 @Composable
-fun ZoomImage(file: File, onInteraction: () -> Unit = {}, onTap: () -> Unit = {}) {
+fun ZoomImage(file: File, animation: android.graphics.drawable.Drawable? = null, onInteraction: () -> Unit = {}, onTap: () -> Unit = {}) {
+    val tap by rememberUpdatedState(onTap)
+    val interact by rememberUpdatedState(onInteraction)
     var scale by remember(file) { mutableFloatStateOf(1f) }
     var offsetX by remember(file) { mutableFloatStateOf(0f) }
     var offsetY by remember(file) { mutableFloatStateOf(0f) }
-    val ctx = LocalContext.current
-    val request = remember(file) {
-        coil.request.ImageRequest.Builder(ctx).data(file)
-            .memoryCachePolicy(coil.request.CachePolicy.DISABLED).build() // jangan simpan foto brankas di cache memori
-    }
-    coil.compose.AsyncImage(
-        model = request,
-        imageLoader = ViewerImages.loader(ctx),
-        contentDescription = "Foto, cubit untuk memperbesar",
-        contentScale = ContentScale.Fit,
-        modifier = Modifier.fillMaxSize().clipToBounds()
+    val modifier = Modifier.fillMaxSize().clipToBounds()
              .pointerInput(file) {
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(requireUnconsumed = false).position
+                    var dragging = false
                     do {
                         val event = awaitPointerEvent()
                         val active = event.changes.filter { it.pressed }
-                        if (event.changes.any { (it.position - it.previousPosition).getDistance() > 1f }) onInteraction()
+                        if (!dragging && (active.size > 1 || active.any {
+                                (it.position - down).getDistance() > viewConfiguration.touchSlop
+                            })) {
+                            dragging = true
+                            interact()
+                        }
                         if (active.size >= 2) {
                             val a = active[0]; val b = active[1]
                             val oldDx = a.previousPosition.x - b.previousPosition.x
@@ -283,7 +280,7 @@ fun ZoomImage(file: File, onInteraction: () -> Unit = {}, onTap: () -> Unit = {}
                             offsetX = if (scale == 1f) 0f else (offsetX * factor + panX).coerceIn(-limitX, limitX)
                             offsetY = if (scale == 1f) 0f else (offsetY * factor + panY).coerceIn(-limitY, limitY)
                             event.changes.forEach { it.consume() }
-                        } else if (active.size == 1 && scale > 1f) {
+                        } else if (active.size == 1 && dragging && scale > 1f) {
                             val change = active.first()
                             val dx = change.position.x - change.previousPosition.x
                             val dy = change.position.y - change.previousPosition.y
@@ -303,7 +300,7 @@ fun ZoomImage(file: File, onInteraction: () -> Unit = {}, onTap: () -> Unit = {}
             }
             .pointerInput(file) {
                 detectTapGestures(
-                    onTap = { onTap() },
+                    onTap = { tap() },
                     onDoubleTap = {
                         if (scale > 1f) { scale = 1f; offsetX = 0f; offsetY = 0f }
                         else scale = 2f
@@ -316,6 +313,44 @@ fun ZoomImage(file: File, onInteraction: () -> Unit = {}, onTap: () -> Unit = {}
                 translationX = offsetX
                 translationY = offsetY
             }
+    if (animation != null) {
+        val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+        androidx.compose.ui.viewinterop.AndroidView(
+            modifier = modifier,
+            factory = { context -> android.widget.ImageView(context).apply {
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                contentDescription = tr("Animasi WebP, cubit untuk memperbesar")
+            } },
+            update = { if (it.drawable !== animation) it.setImageDrawable(animation) }
+        )
+        DisposableEffect(animation, owner) {
+            val player = animation as android.graphics.drawable.Animatable
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                when (event) {
+                    androidx.lifecycle.Lifecycle.Event.ON_START -> player.start()
+                    androidx.lifecycle.Lifecycle.Event.ON_STOP -> player.stop()
+                    else -> Unit
+                }
+            }
+            owner.lifecycle.addObserver(observer)
+            onDispose {
+                owner.lifecycle.removeObserver(observer)
+                player.stop()
+            }
+        }
+        return
+    }
+    val ctx = LocalContext.current
+    val request = remember(file) {
+        coil.request.ImageRequest.Builder(ctx).data(file)
+            .memoryCachePolicy(coil.request.CachePolicy.DISABLED).build() // jangan simpan foto brankas di cache memori
+    }
+    coil.compose.AsyncImage(
+        model = request,
+        imageLoader = ViewerImages.loader(ctx),
+        contentDescription = tr("Foto, cubit untuk memperbesar"),
+        contentScale = ContentScale.Fit,
+        modifier = modifier
     )
 }
 
@@ -346,7 +381,7 @@ private object VideoPositions {
  */
 @Composable
 fun VideoPlayer(
-    file: File,
+    uri: android.net.Uri,
     positionKey: String,
     active: Boolean,
     controlsVisible: Boolean,
@@ -357,9 +392,10 @@ fun VideoPlayer(
     val ctx = LocalContext.current
     val view = LocalView.current
     val activity = remember(ctx) { ctx.findActivity() }
-    val player = remember(file) {
+    var playbackError by remember(uri) { mutableStateOf(false) }
+    val player = remember(uri) {
         ExoPlayer.Builder(ctx).build().apply {
-            setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(file)))
+            setMediaItem(MediaItem.fromUri(uri))
             VideoPositions.get(positionKey)?.let { seekTo(it) }
             prepare()
             playWhenReady = active
@@ -417,6 +453,7 @@ fun VideoPlayer(
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) { playbackError = true }
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
@@ -469,6 +506,8 @@ fun VideoPlayer(
             setShutterBackgroundColor(android.graphics.Color.BLACK)
         } }, Modifier.fillMaxSize())
 
+        if (playbackError) Text(tr("Video tidak bisa diputar. Periksa izin dan format file."),
+            Modifier.align(Alignment.Center).padding(28.dp), color = Color.White)
         // Lapisan gestur: ketuk = tampil/sembunyi kontrol, ketuk dua kali = loncat 10 dtk, geser vertikal = kecerahan/volume.
         Box(Modifier.fillMaxSize()
             .pointerInput(Unit) {
@@ -498,7 +537,7 @@ fun VideoPlayer(
         ) {
             Icon(if (seekForward) Icons.Default.Forward10 else Icons.Default.Replay10, null, tint = Color.White)
             Spacer(Modifier.width(6.dp))
-            Text(if (seekForward) "+10 dtk" else "-10 dtk", color = Color.White, fontSize = 13.sp)
+            Text(if (seekForward) tr("+10 dtk") else tr("-10 dtk"), color = Color.White, fontSize = 13.sp)
         }
         hudIcon?.let { icon ->
             Column(Modifier.align(Alignment.Center).background(Color(0xAA000000), androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(18.dp),
@@ -515,12 +554,12 @@ fun VideoPlayer(
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp)
                     .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))))
                 Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ seekBy(-10_000L); interaction++ }, Modifier.size(52.dp)) { Icon(Icons.Default.Replay10, "Mundur 10 detik", tint = Color.White, modifier = Modifier.size(34.dp)) }
+                    IconButton({ seekBy(-10_000L); interaction++ }, Modifier.size(52.dp)) { Icon(Icons.Default.Replay10, tr("Mundur 10 detik"), tint = Color.White, modifier = Modifier.size(34.dp)) }
                     Box(Modifier.size(68.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0x99101827)).clickable { togglePlay() }, contentAlignment = Alignment.Center) {
                         if (buffering && !isPlaying) CircularProgressIndicator(Modifier.size(32.dp), color = Color.White, strokeWidth = 3.dp)
-                        else Icon(if (ended) Icons.Default.Replay else if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Putar atau jeda", tint = Color.White, modifier = Modifier.size(40.dp))
+                        else Icon(if (ended) Icons.Default.Replay else if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, tr("Putar atau jeda"), tint = Color.White, modifier = Modifier.size(40.dp))
                     }
-                    IconButton({ seekBy(10_000L); interaction++ }, Modifier.size(52.dp)) { Icon(Icons.Default.Forward10, "Maju 10 detik", tint = Color.White, modifier = Modifier.size(34.dp)) }
+                    IconButton({ seekBy(10_000L); interaction++ }, Modifier.size(52.dp)) { Icon(Icons.Default.Forward10, tr("Maju 10 detik"), tint = Color.White, modifier = Modifier.size(34.dp)) }
                 }
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                     val maxPos = duration.coerceAtLeast(1L).toFloat()
@@ -551,10 +590,10 @@ fun VideoPlayer(
                                     }
                                 }
                             }
-                            IconButton({ loop = !loop; interaction++ }) { Icon(if (loop) Icons.Default.RepeatOne else Icons.Default.Repeat, "Ulangi video", tint = if (loop) Accent else Color.White) }
-                            IconButton({ muted = !muted; interaction++ }) { Icon(if (muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, "Bisukan", tint = Color.White) }
+                            IconButton({ loop = !loop; interaction++ }) { Icon(if (loop) Icons.Default.RepeatOne else Icons.Default.Repeat, tr("Ulangi video"), tint = if (loop) Accent else Color.White) }
+                            IconButton({ muted = !muted; interaction++ }) { Icon(if (muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, tr("Bisukan"), tint = Color.White) }
                         }
-                        IconButton(onToggleOrientation) { Icon(if (landscape) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, "Layar penuh / landscape", tint = Color.White) }
+                        IconButton(onToggleOrientation) { Icon(if (landscape) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, tr("Layar penuh / landscape"), tint = Color.White) }
                     }
                 }
             }
@@ -562,38 +601,18 @@ fun VideoPlayer(
     }
 }
 
-/** Pratinjau kecil satu halaman CBZ untuk pemilih sampul. */
-private suspend fun loadCbzThumb(file: File, entryName: String): Bitmap? = withContext(Dispatchers.IO) {
-    runCatching {
-        ZipFile(file).use { z ->
-            val entry = z.getEntry(entryName) ?: return@use null
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            z.getInputStream(entry).use { BitmapFactory.decodeStream(it, null, bounds) }
-            var sample = 1
-            val longest = maxOf(bounds.outWidth, bounds.outHeight)
-            while (longest / (sample * 2) >= 320) sample *= 2
-            z.getInputStream(entry).use {
-                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply {
-                    inSampleSize = sample
-                    inPreferredConfig = Bitmap.Config.RGB_565
-                })
-            }
-        }
-    }.getOrNull()
-}
-
 @Composable
-private fun CbzCoverPicker(file: File, names: List<String>, initial: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+private fun CbzCoverPicker(book: CbzBook, names: List<String>, initial: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     var selected by remember { mutableStateOf(initial) }
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(
         initialFirstVisibleItemIndex = (names.indexOf(initial).coerceAtLeast(0) / 3) * 3
     )
     VaultDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Pilih sampul komik") },
+        title = { Text(tr("Pilih sampul komik")) },
         text = {
             Column {
-                Text("Ketuk halaman yang ingin dijadikan sampul.", color = Muted, fontSize = 13.sp)
+                Text(tr("Ketuk halaman yang ingin dijadikan sampul."), color = Muted, fontSize = 13.sp)
                 Spacer(Modifier.height(10.dp))
                 androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
                     state = gridState,
@@ -604,7 +623,13 @@ private fun CbzCoverPicker(file: File, names: List<String>, initial: String, onP
                 ) {
                     items(names.size, key = { names[it] }) { i ->
                         val name = names[i]
-                        val bmp by produceState<Bitmap?>(null, name) { value = loadCbzThumb(file, name) }
+                        var failed by remember(book, name) { mutableStateOf(false) }
+                        val bmp by produceState<Bitmap?>(null, book, name) {
+                            value = try { book.poster(i) }
+                            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (_: Exception) { null }
+                            failed = value == null
+                        }
                         val picked = name == selected
                         val shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
                         Box(
@@ -614,7 +639,7 @@ private fun CbzCoverPicker(file: File, names: List<String>, initial: String, onP
                             contentAlignment = Alignment.Center
                         ) {
                             bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                                ?: CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                ?: if (failed) Text("—", color = Color.White) else CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                             Text("${i + 1}", color = Color.White, fontSize = 11.sp,
                                 modifier = Modifier.align(Alignment.BottomStart).padding(4.dp)
                                     .background(Color(0x99000000), androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).padding(horizontal = 5.dp))
@@ -624,64 +649,9 @@ private fun CbzCoverPicker(file: File, names: List<String>, initial: String, onP
                 }
             }
         },
-        confirmButton = { ConfirmButton("Jadikan sampul") { onPick(selected) } },
-        dismissButton = { CancelButton("Batal") { onDismiss() } }
+        confirmButton = { ConfirmButton(tr("Jadikan sampul")) { onPick(selected) } },
+        dismissButton = { CancelButton(tr("Batal")) { onDismiss() } }
     )
-}
-
-/** One page extracted from the CBZ into the app's private temporary cache. */
-@Stable
-class CbzPageInfo(val name: String, val file: File, width: Int, height: Int, val animated: Boolean) {
-    var width by mutableIntStateOf(width)
-        private set
-    var height by mutableIntStateOf(height)
-        private set
-    var extracted by mutableStateOf(false)
-        private set
-    internal val extractionLock = Mutex()
-
-    val ratio: Float get() = if (width > 0 && height > 0) width.toFloat() / height else 0.7f
-
-    internal fun markExtracted(width: Int, height: Int) {
-        this.width = width
-        this.height = height
-        extracted = true
-    }
-}
-
-class CbzBook(val dir: File, val pages: List<CbzPageInfo>, private val source: File) {
-    suspend fun ensureExtracted(page: CbzPageInfo): Boolean = withContext(Dispatchers.IO) {
-        page.extractionLock.withLock {
-            if (page.extracted && page.file.isFile) return@withLock true
-            val temp = File(dir, ".${page.file.name}.tmp")
-            try {
-                ZipFile(source).use { zip ->
-                    val entry = zip.getEntry(page.name) ?: return@withLock false
-                    zip.getInputStream(entry).use { input ->
-                        temp.outputStream().use { output ->
-                            val buffer = ByteArray(128 * 1024)
-                            var remaining = entry.size
-                            while (true) {
-                                val count = input.read(buffer)
-                                if (count < 0) break
-                                remaining -= count
-                                if (remaining < 0) throw IOException("Ukuran halaman tidak sesuai")
-                                output.write(buffer, 0, count)
-                            }
-                            if (remaining != 0L) throw IOException("Halaman komik tidak lengkap")
-                        }
-                    }
-                }
-                if (!temp.renameTo(page.file)) throw IOException("Tidak dapat menyiapkan halaman komik")
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(page.file.absolutePath, bounds)
-                page.markExtracted(bounds.outWidth, bounds.outHeight)
-                true
-            } finally {
-                temp.delete()
-            }
-        }
-    }
 }
 
 @Composable
@@ -697,41 +667,56 @@ fun CbzReader(
     onInteraction: () -> Unit = {},
     controlsVisible: Boolean = true,
     onToggleControls: () -> Unit = {},
-    onSetCover: ((String) -> Unit)? = null
+    onSetCover: ((String) -> Unit)? = null,
+    displayName: String = file.name
 ) {
+    if (file.extension.equals("pdf", true)) {
+        PdfPages(file, controlsVisible, onToggleControls)
+        return
+    }
     val ctx = LocalContext.current
+    var input by remember(file) { mutableStateOf(file) }
     var finished by remember(file) { mutableStateOf(false) }
     val book by produceState<CbzBook?>(null, file.absolutePath) {
-        value = runCatching {
+        var opened: CbzBook? = null
+        value = null
+        try {
             withContext(Dispatchers.IO) {
-                val entries = ZipFile(file).use { zip -> ComicPages.pages(zip) }
-                prepareCbzBook(ctx, file, entries)
+                if (file.extension.equals("cbr", true)) {
+                    val job = coroutineContext
+                    input = convertCbr(file, file.parentFile ?: ctx.cacheDir) { job.ensureActive() }
+                }
+                opened = prepareCbzBook(ctx, input)
             }
-        }.onFailure {
-            if (it is kotlinx.coroutines.CancellationException) throw it
-        }.getOrNull()
-        finished = true
+            value = opened
+            finished = true
+            kotlinx.coroutines.awaitCancellation()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            finished = true
+        } finally {
+            if (input != file) input.delete()
+            opened?.let { old ->
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                    runCatching { old.close() }
+                    CbzCache.evictPrefix(old.dir.absolutePath)
+                    old.dir.deleteRecursively()
+                }
+            }
+        }
     }
     val ready = book
-    DisposableEffect(ready) {
-        onDispose {
-            if (ready != null) {
-                CbzCache.evictPrefix(ready.dir.absolutePath)
-                // Hapus berkas sementara di thread terpisah agar UI tidak tersendat.
-                Thread { ready.dir.deleteRecursively() }.start()
-            }
-        }
-    }
     when {
         ready != null && ready.pages.isNotEmpty() ->
-            CbzReaderContent(file, ready, previous, next, verticalMode, setVertical, locked, toggleLock, fullscreen, onInteraction, controlsVisible, onToggleControls, onSetCover)
-        finished -> Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
-            Text("CBZ tidak berisi gambar atau arsip tidak dapat dibaca", color = Color.White)
+            CbzReaderContent(input, displayName, ready, previous, next, verticalMode, setVertical, locked, toggleLock, fullscreen, onInteraction, controlsVisible, onToggleControls, onSetCover)
+        finished -> Box(Modifier.fillMaxSize().background(Bg), Alignment.Center) {
+            Text(tr("Arsip tidak berisi gambar, rusak, atau terkunci"), color = Accent)
         }
-        else -> Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
+        else -> Box(Modifier.fillMaxSize().background(Bg), Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircularProgressIndicator(color = Color.White)
-                Text("Membuka komik…", color = Color.White, fontSize = 13.sp)
+                CircularProgressIndicator(color = Accent)
+                Text(tr("Membuka komik…"), color = Accent, fontSize = 13.sp)
             }
         }
     }
@@ -741,6 +726,7 @@ fun CbzReader(
 @Composable
 private fun CbzReaderContent(
     file: File,
+    displayName: String,
     book: CbzBook,
     previous: (() -> Unit)?,
     next: (() -> Unit)?,
@@ -773,15 +759,16 @@ private fun CbzReaderContent(
             // No exported page depends on the reader's extraction directory.
             val archive = runCatching { ZipFile(file) }.getOrNull()
             if (archive == null) {
-                transfers.result = "Arsip tidak dapat dibuka kembali."
+                transfers.result = tr("Arsip tidak dapat dibuka kembali.")
             } else {
                 val range = exportRange
-                transfers.start("Menyimpan halaman CBZ", cleanup = { archive.close() }) { report ->
+                transfers.start(tr("Menyimpan halaman komik"), cleanup = { archive.close() }) { report ->
                     val total = range.count()
                     var saved = 0
                     try {
                         val target = requireNotNull(androidx.documentfile.provider.DocumentFile.fromTreeUri(exportContext, uri))
-                        val prefix = "Dhika-${System.currentTimeMillis()}"
+                        val prefix = File(displayName).nameWithoutExtension.replace('/', '_').replace('\\', '_')
+                            .trim().take(60).ifBlank { "Komik" }
                         val buffer = ByteArray(65536)
                         for (i in range) {
                             kotlinx.coroutines.yield()
@@ -811,46 +798,46 @@ private fun CbzReaderContent(
                                 throw e
                             }
                             saved++
-                            report(saved.toFloat() / total, "$saved dari $total halaman")
+                            report(saved.toFloat() / total, "$saved ${tr("dari")} $total ${tr("halaman")}")
                         }
-                        "$saved halaman disimpan"
+                        "$saved ${tr("halaman disimpan")}"
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        "Penyimpanan terhenti. $saved dari $total halaman berhasil disimpan."
+                        "${tr("Penyimpanan terhenti.")} $saved ${tr("dari")} $total ${tr("halaman disimpan")}."
                     }
                 }
             }
         }
     }
     if (exportMenu) VaultDialog(onDismissRequest = { exportMenu = false },
-        title = { Text("Simpan gambar di luar brankas") },
+        title = { Text(tr("Simpan gambar di luar brankas")) },
         text = { Column {
-            listOf("Halaman ${currentIndex+1}" to currentIndex..currentIndex, "Semua halaman (${names.size})" to names.indices).forEach { (label, range) ->
-                DropdownMenuItem(text = { Text(label) }, onClick = {
+            listOf("${tr("Halaman")} ${currentIndex+1}" to currentIndex..currentIndex, "${tr("Semua halaman")} (${names.size})" to names.indices).forEach { (label, range) ->
+                FilledTonalButton(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), onClick = {
                     exportMenu = false
                     exportRange = range
                     if (!fullscreen) ExternalFlow.active = true
                     destination.launch(null)
-                })
+                }) {
+                    Icon(if (range == names.indices && names.size > 1) Icons.Default.Collections else Icons.Default.Image, null)
+                    Text(label, Modifier.weight(1f).padding(horizontal = 12.dp))
+                    Icon(Icons.Default.FileDownload, null)
+                }
             }
         } }, confirmButton = { CancelButton(tr("Batal")) { exportMenu = false } })
 
     // Load the current page first, then warm a small neighborhood without blocking the reader.
     LaunchedEffect(book, currentIndex) {
         withContext(Dispatchers.Default) {
-            val nearby = buildList {
-                add(currentIndex)
-                for (distance in 1..2) {
-                    add(currentIndex - distance)
-                    add(currentIndex + distance)
-                }
-            }
-            for (i in nearby.distinct()) {
+            kotlinx.coroutines.delay(90)
+            for (i in listOf(currentIndex + 1, currentIndex - 1)) {
                 val page = book.pages.getOrNull(i) ?: continue
-                if (book.ensureExtracted(page) && !page.animated) {
-                    loadCbzBitmap(page, page.file.absolutePath)
-                }
+                try {
+                    if (book.ensureExtracted(page) && !page.animated) loadCbzBitmap(page, page.file.absolutePath)
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { /* Visible pages retry and show errors themselves. */ }
             }
         }
     }
@@ -883,10 +870,10 @@ private fun CbzReaderContent(
         previousPage = pager.currentPage
     }
     if (names.isEmpty()) {
-        Box(Modifier.fillMaxSize(), Alignment.Center) { Text("CBZ tidak berisi gambar atau arsip tidak dapat dibaca", color = Color.White) }
+        Box(Modifier.fillMaxSize(), Alignment.Center) { Text(tr("Arsip tidak berisi gambar, rusak, atau terkunci"), color = Color.White) }
         return
     }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Bg)) {
         Box(Modifier.fillMaxSize().cbzZoom(zoom, zoomed, onTap = onToggleControls, onInteraction = onInteraction)) {
         if (verticalMode) {
             // Saat diperbesar, konten terpotong di bagian bawah; tambah ruang agar halaman terakhir tetap bisa dibaca.
@@ -952,16 +939,16 @@ private fun CbzReaderContent(
                     selectedContainerColor = Color(0xFF91DEFF), selectedLabelColor = Color(0xFF072238))
                 if (toggleLock != null) IconButton(onClick = toggleLock, modifier = Modifier.size(40.dp)) {
                     Icon(if (locked) Icons.Default.Lock else Icons.Default.LockOpen,
-                        if (locked) "Buka kunci perpindahan file" else "Kunci perpindahan file",
+                        if (locked) tr("Buka kunci perpindahan file") else tr("Kunci perpindahan file"),
                         tint = if (locked) Color(0xFFFFD574) else Color.White)
                 }
                 FilterChip(selected = !verticalMode, onClick = { setVertical(false) }, colors = contrast, label = { Text(tr("Geser")) })
                 FilterChip(selected = verticalMode, onClick = { setVertical(true) }, colors = contrast, label = { Text(tr("Gulir")) })
                 IconButton({ if (transfers.running) transfers.showProgress() else exportMenu = true }, Modifier.size(36.dp)) {
-                    Icon(Icons.Default.FileDownload, "Simpan halaman", tint = Color.White)
+                    Icon(Icons.Default.FileDownload, tr("Simpan halaman"), tint = Color.White)
                 }
                 if (onSetCover != null) IconButton(onClick = { coverCandidate = names[currentIndex.coerceIn(0, names.lastIndex)] }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.AddPhotoAlternate, "Jadikan sampul", tint = Color.White)
+                    Icon(Icons.Default.AddPhotoAlternate, tr("Jadikan sampul"), tint = Color.White)
                 }
             }
             Row(
@@ -972,7 +959,7 @@ private fun CbzReaderContent(
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 if (toggleLock != null) IconButton(onClick = { previous?.invoke() }, enabled = previous != null) {
-                    Icon(Icons.Default.SkipPrevious, "Komik sebelumnya", tint = Color.White.copy(alpha = if (previous == null) .32f else 1f))
+                    Icon(Icons.Default.SkipPrevious, tr("Komik sebelumnya"), tint = Color.White.copy(alpha = if (previous == null) .32f else 1f))
                 }
                 Text("${currentIndex + 1}", color = Color.White)
                 Slider(
@@ -988,13 +975,13 @@ private fun CbzReaderContent(
                 )
                 Text("${names.size}", color = Color.White)
                 if (toggleLock != null) IconButton(onClick = { next?.invoke() }, enabled = next != null) {
-                    Icon(Icons.Default.SkipNext, "Komik berikutnya", tint = Color.White.copy(alpha = if (next == null) .32f else 1f))
+                    Icon(Icons.Default.SkipNext, tr("Komik berikutnya"), tint = Color.White.copy(alpha = if (next == null) .32f else 1f))
                 }
             }
         } }
     }
     coverCandidate?.let { entry ->
-        CbzCoverPicker(file, names, entry, onPick = { chosen ->
+        CbzCoverPicker(book, names, entry, onPick = { chosen ->
             coverCandidate = null
             onSetCover?.invoke(chosen)
         }, onDismiss = { coverCandidate = null })
@@ -1127,13 +1114,13 @@ private fun CbzPage(book: CbzBook, index: Int, vertical: Boolean) {
     if (page.animated) {
         if (extracted == true) {
             val request = remember(page.file) {
-                coil.request.ImageRequest.Builder(context).data(page.file).crossfade(false).build()
+                coil.request.ImageRequest.Builder(context).data(page.file).memoryCachePolicy(coil.request.CachePolicy.DISABLED).crossfade(false).build()
             }
             coil.compose.AsyncImage(
                 model = request,
                 imageLoader = ViewerImages.loader(context),
-                contentDescription = "Halaman ${index + 1}",
-                modifier = pageModifier.background(Color.White),
+                contentDescription = "${tr("Halaman")} ${index + 1}",
+                modifier = pageModifier.background(Bg),
                 contentScale = if (vertical) ContentScale.FillWidth else ContentScale.Fit
             )
         } else if (extracted == false) {
@@ -1149,7 +1136,7 @@ private fun CbzPage(book: CbzBook, index: Int, vertical: Boolean) {
         if (extracted == false || (extracted == true && bitmap == null)) {
             CbzPageError(pageModifier, index, retry = { retry++ })
         } else if (bitmap != null) {
-            Image(bitmap!!.asImageBitmap(), "Halaman ${index + 1}", pageModifier.background(Color.White),
+            Image(bitmap!!.asImageBitmap(), "${tr("Halaman")} ${index + 1}", pageModifier.background(Bg),
                 contentScale = if (vertical) ContentScale.FillWidth else ContentScale.Fit)
         } else {
             CbzPageLoading(pageModifier)
@@ -1159,17 +1146,17 @@ private fun CbzPage(book: CbzBook, index: Int, vertical: Boolean) {
 
 @Composable
 private fun CbzPageLoading(modifier: Modifier) {
-    Box(modifier.background(Color(0xFF111111)), Alignment.Center) {
-        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
+    Box(modifier.background(Bg), Alignment.Center) {
+        CircularProgressIndicator(color = Accent, modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
     }
 }
 
 @Composable
 private fun CbzPageError(modifier: Modifier, index: Int, retry: () -> Unit) {
-    Box(modifier.background(Color(0xFF111111)), Alignment.Center) {
+    Box(modifier.background(Bg), Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Halaman ${index + 1} tidak dapat dibuka", color = Color.White, fontSize = 13.sp)
-            TextButton(onClick = retry) { Text("Coba lagi") }
+            Text(tr("Halaman %d tidak dapat dibuka").format(index + 1), color = Accent, fontSize = 13.sp)
+            TextButton(onClick = retry) { Text(tr("Coba lagi")) }
         }
     }
 }
@@ -1189,26 +1176,46 @@ private suspend fun loadCbzBitmap(page: CbzPageInfo, key: String): Bitmap? {
     }
 }
 
-private suspend fun prepareCbzBook(ctx: Context, source: File, names: List<String>): CbzBook = withContext(Dispatchers.IO) {
-    val root = File(ctx.cacheDir, "cbz_pages").apply { mkdirs() }
-    val now = System.currentTimeMillis()
-    root.listFiles()?.forEach { if (now - it.lastModified() > 30 * 60 * 1000L) it.deleteRecursively() }
-    val dir = File(root, "b" + System.nanoTime()).apply { mkdirs() }
-    try {
-        val pages = names.mapIndexed { index, name ->
-            val ext = name.substringAfterLast('.', "bin").lowercase()
-                .filter { it.isLetterOrDigit() }.take(5).ifEmpty { "bin" }
-            CbzPageInfo(
-                name,
-                File(dir, String.format(java.util.Locale.US, "%05d.%s", index, ext)),
-                0,
-                0,
-                ext == "gif" || ext == "webp"
-            )
+@Composable
+private fun PdfPages(file: File, controls: Boolean, toggle: () -> Unit) {
+    val total by produceState(-1, file) {
+        value = withContext(Dispatchers.IO) { runCatching { openPdf(file).use { it.pageCount } }.getOrDefault(0) }
+    }
+    if (total <= 0) {
+        Box(Modifier.fillMaxSize().background(Bg), Alignment.Center) {
+            if (total < 0) CircularProgressIndicator() else Text(tr("PDF rusak atau dilindungi kata sandi."), color = Accent)
         }
-        CbzBook(dir, pages, source)
-    } catch (error: Throwable) {
-        dir.deleteRecursively()
-        throw error
+        return
+    }
+    val pager = rememberPagerState { total }
+    val scope = rememberCoroutineScope()
+    Box(Modifier.fillMaxSize().background(Bg)) {
+        HorizontalPager(pager, modifier = Modifier.fillMaxSize()) { index ->
+            var done by remember(file, index) { mutableStateOf(false) }
+            val bitmap by produceState<Bitmap?>(null, file, index) {
+                value = withContext(Dispatchers.IO) {
+                    runCatching { openPdf(file).use { it.pageBitmap(index, 2048) } }.getOrNull()
+                }
+                done = true
+            }
+            val zoom = remember(file, index) { CbzZoom() }
+            val image = bitmap
+            Box(Modifier.fillMaxSize().cbzZoom(zoom, zoom.scale > 1.001f, toggle, {}), Alignment.Center) {
+                if (done && image == null) Text(tr("Halaman gagal dimuat."), color = Accent)
+                else if (image == null) Text(tr("Memuat halaman %d…").format(index + 1), color = Accent)
+                else Image(image.asImageBitmap(), "${tr("Halaman")} ${index + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            }
+        }
+        if (controls) {
+            Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp)
+                .background(Color(0xDC101827), androidx.compose.foundation.shape.CircleShape),
+                verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) } },
+                    enabled = pager.currentPage > 0) { Icon(Icons.Default.ChevronLeft, tr("Sebelumnya"), tint = Color.White) }
+                Text("${pager.currentPage + 1} / $total", color = Color.White)
+                IconButton({ scope.launch { pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(total - 1)) } },
+                    enabled = pager.currentPage < total - 1) { Icon(Icons.Default.ChevronRight, tr("Selanjutnya"), tint = Color.White) }
+            }
+        }
     }
 }

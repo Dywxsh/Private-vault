@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-label="Astra Vault">
+  <defs>
+    <linearGradient id="a" x1="0" y1="0" x2="0" y2="100%">
+      <stop stop-color="#00FBF3"/><stop offset="1" stop-color="#1E63FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="480" height="480" fill="#0f131e" rx="112"/>
+  <g transform="translate(52 38)">
+    <path fill="url(#a)" fill-rule="evenodd" d="M139 63 C160 24 217 24 238 63 L364 274 C392 323 337 378 290 344 L237 306 Q188 273 141 306 L87 344 C42 376 -13 325 16 274 Z M162 99 Q190 66 217 99 L306 249 C322 282 299 304 265 280 Q189 220 114 280 C81 305 56 283 75 249 Z"/>
+  </g>
+</svg>
