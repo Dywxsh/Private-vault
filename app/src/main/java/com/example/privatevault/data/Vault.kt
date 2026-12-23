@@ -184,9 +184,13 @@ class VaultRepository(private val ctx: Context) {
             prefs.edit { putString("folder-cover:" + dir.name, photo.name) }
     }
 
-    fun deleteFolder(f: File): Boolean {
+    fun deleteFolder(f: File, onFile: (Int, Int, String) -> Unit = { _, _, _ -> }): Boolean {
         if (f.parentFile != root || !f.isDirectory || f.name == ".trash") return false
-        files(f).forEach(::delete)
+        val contents = files(f)
+        contents.forEachIndexed { index, file ->
+            onFile(index, contents.size, file.name)
+            delete(file)
+        }
         if (files(f).isNotEmpty()) return false
         prefs.edit { remove("folder-cover:" + f.name) }
         return f.deleteRecursively()
@@ -323,7 +327,7 @@ class VaultRepository(private val ctx: Context) {
         } finally { temp.delete() }
     }
 
-    fun delete(f: VaultFile) {
+    fun delete(f: VaultFile): Boolean {
         val dest = unique(trashDir, "${System.currentTimeMillis()}_${f.name}")
         val originalFolder = if (f.file.parentFile == root) "__ROOT__" else f.file.parentFile?.name.orEmpty()
         if (runCatching { f.file.renameTo(dest) }.getOrDefault(false)) {
@@ -335,9 +339,10 @@ class VaultRepository(private val ctx: Context) {
             val encodedFolder = Base64.encodeToString(originalFolder.toByteArray(), Base64.NO_WRAP)
             val encodedName = Base64.encodeToString(f.name.toByteArray(), Base64.NO_WRAP)
             trashPrefs.edit { putString(dest.name, "v2|${encodedFolder}|${encodedName}|${deletedAt}") }
-        }
+        } else return false
         setFav(f, false)
         thumbMem.remove(f.file.absolutePath)
+        return true
     }
 
     data class TrashedFile(val file: File, val originalName: String, val deletedAt: Long)
