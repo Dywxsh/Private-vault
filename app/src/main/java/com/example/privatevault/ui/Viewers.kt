@@ -169,7 +169,7 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
                         MediaType.VIDEO -> VideoPlayer(plain, positionKey = f.file.absolutePath, active = pager.currentPage == page,
                             controlsVisible = controlsVisible, onControlsChange = { controlsVisible = it },
                             landscape = landscape, onToggleOrientation = toggleOrientation)
-                        MediaType.COMIC -> CbzReader(plain,
+                        MediaType.COMIC -> CbzReader(plain, displayName = f.name,
                             previous = neighbors.first?.let { index -> { jump(index) } },
                             next = neighbors.second?.let { index -> { jump(index) } },
                             verticalMode = scrollComics, setVertical = { scrollComics = it },
@@ -659,7 +659,9 @@ private fun CbzCoverPicker(file: File, names: List<String>, initial: String, onP
 
 /** One page extracted from the CBZ into the app's private temporary cache. */
 @Stable
-class CbzPageInfo(val name: String, val file: File, width: Int, height: Int, val animated: Boolean) {
+class CbzPageInfo(val name: String, val file: File, width: Int, height: Int, animated: Boolean) {
+    var animated by mutableStateOf(animated)
+        private set
     var width by mutableIntStateOf(width)
         private set
     var height by mutableIntStateOf(height)
@@ -671,19 +673,37 @@ class CbzPageInfo(val name: String, val file: File, width: Int, height: Int, val
     val ratio: Float get() = if (width > 0 && height > 0) width.toFloat() / height else 0.7f
 
     internal fun markExtracted(width: Int, height: Int) {
+        if (file.extension == "webp") {
+            val header = ByteArray(30)
+            file.inputStream().use {
+                if (it.read(header) == header.size && String(header, 12, 4, Charsets.US_ASCII) == "VP8X") {
+                    animated = (header[20].toInt() and 2) != 0
+                    fun dimension(pos: Int) = 1 + (header[pos].toInt() and 255) +
+                        ((header[pos+1].toInt() and 255) shl 8) + ((header[pos+2].toInt() and 255) shl 16)
+                    this.width = dimension(24)
+                    this.height = dimension(27)
+                    extracted = true
+                    return
+                }
+                animated = false
+            }
+        }
         this.width = width
         this.height = height
         extracted = true
     }
 }
 
-class CbzBook(val dir: File, val pages: List<CbzPageInfo>, private val source: File) {
+class CbzBook(val dir: File, val pages: List<CbzPageInfo>, source: File) : java.io.Closeable {
+    // A single indexed archive per reader. Export keeps its own independent handle.
+    private val archive = ZipFile(source)
+    override fun close() { archive.close() }
     suspend fun ensureExtracted(page: CbzPageInfo): Boolean = withContext(Dispatchers.IO) {
         page.extractionLock.withLock {
             if (page.extracted && page.file.isFile) return@withLock true
             val temp = File(dir, ".${page.file.name}.tmp")
             try {
-                ZipFile(source).use { zip ->
+                archive.let { zip ->
                     val entry = zip.getEntry(page.name) ?: return@withLock false
                     zip.getInputStream(entry).use { input ->
                         temp.outputStream().use { output ->
@@ -725,7 +745,8 @@ fun CbzReader(
     onInteraction: () -> Unit = {},
     controlsVisible: Boolean = true,
     onToggleControls: () -> Unit = {},
-    onSetCover: ((String) -> Unit)? = null
+    onSetCover: ((String) -> Unit)? = null,
+    displayName: String = file.name
 ) {
     val ctx = LocalContext.current
     var finished by remember(file) { mutableStateOf(false) }
@@ -746,20 +767,20 @@ fun CbzReader(
             if (ready != null) {
                 CbzCache.evictPrefix(ready.dir.absolutePath)
                 // Hapus berkas sementara di thread terpisah agar UI tidak tersendat.
-                Thread { ready.dir.deleteRecursively() }.start()
+                Thread { runCatching { ready.close() }; ready.dir.deleteRecursively() }.start()
             }
         }
     }
     when {
         ready != null && ready.pages.isNotEmpty() ->
-            CbzReaderContent(file, ready, previous, next, verticalMode, setVertical, locked, toggleLock, fullscreen, onInteraction, controlsVisible, onToggleControls, onSetCover)
-        finished -> Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
-            Text("CBZ tidak berisi gambar atau arsip tidak dapat dibaca", color = Color.White)
+            CbzReaderContent(file, displayName, ready, previous, next, verticalMode, setVertical, locked, toggleLock, fullscreen, onInteraction, controlsVisible, onToggleControls, onSetCover)
+        finished -> Box(Modifier.fillMaxSize().background(Bg), Alignment.Center) {
+            Text("CBZ tidak berisi gambar atau arsip tidak dapat dibaca", color = Accent)
         }
-        else -> Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
+        else -> Box(Modifier.fillMaxSize().background(Bg), Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircularProgressIndicator(color = Color.White)
-                Text("Membuka komik…", color = Color.White, fontSize = 13.sp)
+                CircularProgressIndicator(color = Accent)
+                Text("Membuka komik…", color = Accent, fontSize = 13.sp)
             }
         }
     }
@@ -769,6 +790,7 @@ fun CbzReader(
 @Composable
 private fun CbzReaderContent(
     file: File,
+    displayName: String,
     book: CbzBook,
     previous: (() -> Unit)?,
     next: (() -> Unit)?,
@@ -809,7 +831,8 @@ private fun CbzReaderContent(
                     var saved = 0
                     try {
                         val target = requireNotNull(androidx.documentfile.provider.DocumentFile.fromTreeUri(exportContext, uri))
-                        val prefix = "Dhika-${System.currentTimeMillis()}"
+                        val prefix = File(displayName).nameWithoutExtension.replace('/', '_').replace('\\', '_')
+                            .trim().take(60).ifBlank { "Komik" }
                         val buffer = ByteArray(65536)
                         for (i in range) {
                             kotlinx.coroutines.yield()
@@ -855,30 +878,30 @@ private fun CbzReaderContent(
         title = { Text("Simpan gambar di luar brankas") },
         text = { Column {
             listOf("Halaman ${currentIndex+1}" to currentIndex..currentIndex, "Semua halaman (${names.size})" to names.indices).forEach { (label, range) ->
-                DropdownMenuItem(text = { Text(label) }, onClick = {
+                FilledTonalButton(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), onClick = {
                     exportMenu = false
                     exportRange = range
                     if (!fullscreen) ExternalFlow.active = true
                     destination.launch(null)
-                })
+                }) {
+                    Icon(if (range == names.indices && names.size > 1) Icons.Default.Collections else Icons.Default.Image, null)
+                    Text(label, Modifier.weight(1f).padding(horizontal = 12.dp))
+                    Icon(Icons.Default.FileDownload, null)
+                }
             }
         } }, confirmButton = { CancelButton(tr("Batal")) { exportMenu = false } })
 
     // Load the current page first, then warm a small neighborhood without blocking the reader.
     LaunchedEffect(book, currentIndex) {
         withContext(Dispatchers.Default) {
-            val nearby = buildList {
-                add(currentIndex)
-                for (distance in 1..2) {
-                    add(currentIndex - distance)
-                    add(currentIndex + distance)
-                }
-            }
-            for (i in nearby.distinct()) {
+            kotlinx.coroutines.delay(90)
+            for (i in listOf(currentIndex + 1, currentIndex - 1)) {
                 val page = book.pages.getOrNull(i) ?: continue
-                if (book.ensureExtracted(page) && !page.animated) {
-                    loadCbzBitmap(page, page.file.absolutePath)
-                }
+                try {
+                    if (book.ensureExtracted(page) && !page.animated) loadCbzBitmap(page, page.file.absolutePath)
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { /* Visible pages retry and show errors themselves. */ }
             }
         }
     }
@@ -914,7 +937,7 @@ private fun CbzReaderContent(
         Box(Modifier.fillMaxSize(), Alignment.Center) { Text("CBZ tidak berisi gambar atau arsip tidak dapat dibaca", color = Color.White) }
         return
     }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Bg)) {
         Box(Modifier.fillMaxSize().cbzZoom(zoom, zoomed, onTap = onToggleControls, onInteraction = onInteraction)) {
         if (verticalMode) {
             // Saat diperbesar, konten terpotong di bagian bawah; tambah ruang agar halaman terakhir tetap bisa dibaca.
@@ -1155,13 +1178,13 @@ private fun CbzPage(book: CbzBook, index: Int, vertical: Boolean) {
     if (page.animated) {
         if (extracted == true) {
             val request = remember(page.file) {
-                coil.request.ImageRequest.Builder(context).data(page.file).crossfade(false).build()
+                coil.request.ImageRequest.Builder(context).data(page.file).memoryCachePolicy(coil.request.CachePolicy.DISABLED).crossfade(false).build()
             }
             coil.compose.AsyncImage(
                 model = request,
                 imageLoader = ViewerImages.loader(context),
                 contentDescription = "Halaman ${index + 1}",
-                modifier = pageModifier.background(Color.White),
+                modifier = pageModifier.background(Bg),
                 contentScale = if (vertical) ContentScale.FillWidth else ContentScale.Fit
             )
         } else if (extracted == false) {
@@ -1177,7 +1200,7 @@ private fun CbzPage(book: CbzBook, index: Int, vertical: Boolean) {
         if (extracted == false || (extracted == true && bitmap == null)) {
             CbzPageError(pageModifier, index, retry = { retry++ })
         } else if (bitmap != null) {
-            Image(bitmap!!.asImageBitmap(), "Halaman ${index + 1}", pageModifier.background(Color.White),
+            Image(bitmap!!.asImageBitmap(), "Halaman ${index + 1}", pageModifier.background(Bg),
                 contentScale = if (vertical) ContentScale.FillWidth else ContentScale.Fit)
         } else {
             CbzPageLoading(pageModifier)
@@ -1187,16 +1210,16 @@ private fun CbzPage(book: CbzBook, index: Int, vertical: Boolean) {
 
 @Composable
 private fun CbzPageLoading(modifier: Modifier) {
-    Box(modifier.background(Color(0xFF111111)), Alignment.Center) {
-        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
+    Box(modifier.background(Bg), Alignment.Center) {
+        CircularProgressIndicator(color = Accent, modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
     }
 }
 
 @Composable
 private fun CbzPageError(modifier: Modifier, index: Int, retry: () -> Unit) {
-    Box(modifier.background(Color(0xFF111111)), Alignment.Center) {
+    Box(modifier.background(Bg), Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Halaman ${index + 1} tidak dapat dibuka", color = Color.White, fontSize = 13.sp)
+            Text("Halaman ${index + 1} tidak dapat dibuka", color = Accent, fontSize = 13.sp)
             TextButton(onClick = retry) { Text("Coba lagi") }
         }
     }
