@@ -16,8 +16,8 @@
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
-        android:icon="@drawable/dhika_holiday"
-        android:roundIcon="@drawable/dhika_holiday"
+        android:icon="@mipmap/dhika_launcher"
+        android:roundIcon="@mipmap/dhika_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.DhikaApp">
         <activity android:name=".MainActivity" android:exported="true"
