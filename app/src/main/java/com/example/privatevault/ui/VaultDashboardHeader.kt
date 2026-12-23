@@ -47,15 +47,15 @@ internal fun VaultDashboardHeader(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("Brankas saya"), Modifier.weight(1f), color = cardInk, fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold)
                     FilledTonalIconButton(onClick = onEditBackground, modifier = Modifier.size(42.dp)) {
-                        Icon(Icons.Default.Edit, "Ubah foto latar Brankas saya", tint = ink)
+                        Icon(Icons.Default.Edit, tr("Ubah foto latar Brankas saya"), tint = ink)
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (ready) "$count ${tr("file")}  ·  $folders ${tr("folder")}" else tr("Memuat koleksi…"), color = cardInk, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     Box {
-                        FilledTonalIconButton({ palette = true }, Modifier.size(42.dp)) { Icon(Icons.Default.Palette, "Warna teks kartu") }
+                        FilledTonalIconButton({ palette = true }, Modifier.size(42.dp)) { Icon(Icons.Default.Palette, tr("Warna teks kartu")) }
                         GlassActions(palette, { palette = false }) {
-                            listOf("Ikuti tema", "Putih", "Biru gelap").forEachIndexed { i, label ->
+                            listOf(tr("Ikuti tema"), tr("Putih"), tr("Biru gelap")).forEachIndexed { i, label ->
                                 DropdownMenuItem(text = { Text(label) }, onClick = {
                                     tone = i
                                     prefs.edit().putInt("cardInk", i).apply()
@@ -114,7 +114,7 @@ internal fun HomeGreeting(onTrash: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically) {
             Text(tr(greeting), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold)
-            FilledTonalIconButton(onClick = onTrash) { Icon(Icons.Default.DeleteOutline, "Sampah") }
+            FilledTonalIconButton(onClick = onTrash) { Icon(Icons.Default.DeleteOutline, tr("Sampah")) }
         }
     }
 }
