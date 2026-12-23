@@ -22,11 +22,11 @@ import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 
 data class AppUpdate(val versionName: String, val code: Long, val notes: String, val size: Long) {
-    val url get() = "https://github.com/ardhikarijal-source/Private-vault/releases/download/v$versionName/PrivateVault-v$versionName-code$code.apk"
+    val url get() = "https://github.com/Dywxsh/Private-vault/releases/download/v$versionName/PrivateVault-v$versionName-code$code.apk"
 }
 
 object AppUpdater {
-    private const val REPO = "ardhikarijal-source/Private-vault"
+    private const val REPO = "Dywxsh/Private-vault"
     private const val CERT = "17a80e2b72166b634069c48e7938cd72040c6a0f964eb803695e864d52eaf745"
     private fun <T> request(url: String, read: (HttpsURLConnection) -> T): T {
         val http = URL(url).openConnection() as HttpsURLConnection
