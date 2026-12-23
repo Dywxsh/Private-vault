@@ -76,11 +76,11 @@ class TransferOps {
             val message = try {
                 block { p, d -> progress = p.coerceIn(0f, 1f); detail = d }
             } catch (e: CancellationException) {
-                "Dibatalkan."
+                tr("Dibatalkan.")
             } catch (e: com.example.privatevault.data.WrongBackupPasswordException) {
-                "Gagal: password yang kamu masukan salah"
+                tr("Gagal: password yang kamu masukan salah")
             } catch (e: Exception) {
-                "Gagal: ${e.message ?: e.javaClass.simpleName}"
+                "${tr("Gagal")}: ${e.message?.let { tr(it) } ?: e.javaClass.simpleName}"
             }
             runCatching { cleanup() }
             withContext(NonCancellable + Dispatchers.Main.immediate) {
@@ -108,20 +108,20 @@ internal fun <T> deleteBatch(
         var deleted = 0
         targets.forEachIndexed { index, item ->
             currentCoroutineContext().ensureActive()
-            val detail = "${index + 1} dari ${targets.size} · ${name(item)}"
+            val detail = "${index + 1} ${tr("dari")} ${targets.size} · ${name(item)}"
             report(index.toFloat() / targets.size, detail)
             if (runCatching { remove(item) }.getOrDefault(false)) deleted++
             report((index + 1f) / targets.size, detail)
         }
-        "$deleted dari ${targets.size} file berhasil diproses."
+        "$deleted ${tr("dari")} ${targets.size} ${tr("file berhasil diproses.")}"
     }
 }
 
 internal fun trashFiles(repo: VaultRepository, files: List<VaultFile>, onDone: () -> Unit) =
-    deleteBatch(files, "Memindahkan ke Sampah", { it.name }, repo::delete, onDone)
+    deleteBatch(files, tr("Memindahkan ke Sampah"), { it.name }, repo::delete, onDone)
 
 internal fun trashFolders(repo: VaultRepository, folders: List<java.io.File>, onDone: () -> Unit) {
-    Ops.start("Menghapus folder", onDone = onDone) { report ->
+    Ops.start(tr("Menghapus folder"), onDone = onDone) { report ->
         var removed = 0
         val job = currentCoroutineContext()
         folders.forEachIndexed { index, dir ->
@@ -129,11 +129,11 @@ internal fun trashFolders(repo: VaultRepository, folders: List<java.io.File>, on
             if (repo.deleteFolder(dir) { done, total, filename ->
                     job.ensureActive()
                     report((index + done.toFloat() / total) / folders.size,
-                        "${dir.name} · ${done + 1} dari $total · $filename")
+                        "${dir.name} · ${done + 1} ${tr("dari")} $total · $filename")
                 }) removed++
             report((index + 1f) / folders.size, dir.name)
         }
-        "$removed dari ${folders.size} folder dihapus."
+        "$removed ${tr("dari")} ${folders.size} ${tr("folder dihapus.")}"
     }
 }
 
@@ -143,14 +143,15 @@ internal fun importInto(repo: VaultRepository, folder: java.io.File, uris: List<
     Ops.start("Mengimpor file") { report ->
         val job = currentCoroutineContext()[Job]
         val r = repo.import(folder, uris, move, shouldContinue = { job?.isActive == true }) { done, total, name ->
-            report(done.toFloat() / total.coerceAtLeast(1), "$done dari $total · $name")
+            val count = "$done ${tr("dari")} $total"
+            report(done.toFloat() / total.coerceAtLeast(1), if (name.isBlank()) count else "$count · $name")
         }
         if (r.undeleted.isNotEmpty()) Ops.pendingOriginals = r.undeleted
         buildList {
-            add("${r.imported} file diamankan")
-            if (r.originalsDeleted > 0) add("${r.originalsDeleted} file asli dihapus dari perangkat")
-            if (r.skipped > 0) add("${r.skipped} dilewati (format tidak didukung atau gagal dibaca)")
-            if (r.cancelled) add("Impor dibatalkan. File yang belum diproses tetap di perangkat.")
+            add("${r.imported} ${tr("file diamankan")}")
+            if (r.originalsDeleted > 0) add("${r.originalsDeleted} ${tr("file asli dihapus dari perangkat")}")
+            if (r.skipped > 0) add("${r.skipped} ${tr("dilewati (format tidak didukung atau gagal dibaca)")}")
+            if (r.cancelled) add(tr("Impor dibatalkan. File yang belum diproses tetap di perangkat."))
         }.joinToString("\n")
     }
 }
@@ -167,16 +168,16 @@ fun rememberExportUi(repo: VaultRepository, onChanged: () -> Unit = {}, onStarte
         var move by remember { mutableStateOf(false) }
         VaultDialog(
             onDismissRequest = { pending = null },
-            title = { Text("Ekspor ke Downloads") },
+            title = { Text(tr("Ekspor ke Downloads")) },
             text = { Column {
-                Text("${files.size} file akan disalin ke Downloads/Astra Vault dan dapat dilihat di luar brankas.")
+                Text("${files.size} ${tr("file akan disalin ke Downloads/Astra Vault dan dapat dilihat di luar brankas.")}")
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth().toggleable(move, role = androidx.compose.ui.semantics.Role.Checkbox,
                     onValueChange = { move = it }).padding(vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Checkbox(move, null)
-                    Text("Hapus dari brankas setelah berhasil disalin", Modifier.weight(1f),
+                    Text(tr("Hapus dari brankas setelah berhasil disalin"), Modifier.weight(1f),
                         style = MaterialTheme.typography.bodyMedium)
                 }
             } },
@@ -186,23 +187,23 @@ fun rememberExportUi(repo: VaultRepository, onChanged: () -> Unit = {}, onStarte
                         val chosen = pending.orEmpty()
                         pending = null
                         if (chosen.isNotEmpty() && !Ops.running) {
-                            Ops.start(if (move) "Memindahkan file" else "Menyalin file", onDone = { onChangedNow() }) { report ->
+                            Ops.start(if (move) tr("Memindahkan file") else tr("Menyalin file"), onDone = { onChangedNow() }) { report ->
                                 val job = currentCoroutineContext()
                                 val result = withContext(Dispatchers.IO) {
                                     repo.exportToDownloads(chosen, move, shouldContinue = { job[Job]?.isActive == true }) { done, total, name ->
-                                        report(if (total == 0) 1f else done.toFloat() / total, "$done dari $total · $name")
+                                        report(if (total == 0) 1f else done.toFloat() / total, "$done ${tr("dari")} $total · $name")
                                     }
                                 }
-                                "Selesai: ${result.exported} file ${if (move) "dipindahkan" else "disalin"} ke Downloads/Astra Vault" +
-                                    (if (result.failed > 0) ". ${result.failed} gagal dan tetap tersimpan di brankas." else ".") +
-                                    (if (result.cancelled) " Proses dibatalkan; file yang belum diproses tetap di brankas." else "")
+                                "${tr("Selesai")}: ${result.exported} ${tr("file")} ${if (move) tr("dipindahkan") else tr("disalin")} → Downloads/Astra Vault" +
+                                    (if (result.failed > 0) ". ${result.failed} ${tr("gagal dan tetap tersimpan di brankas.")}" else ".") +
+                                    (if (result.cancelled) tr(" Proses dibatalkan; file yang belum diproses tetap di brankas.") else "")
                             }
                             started()
                         }
-                    }, modifier = Modifier.weight(1f), shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) { Text(if (move) "Pindahkan" else "Salin") }
+                    }, modifier = Modifier.weight(1f), shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) { Text(if (move) tr("Pindahkan") else tr("Salin")) }
                 }
             },
-            dismissButton = { OutlinedButton(onClick = { pending = null }, shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) { Text("Batal") } }
+            dismissButton = { OutlinedButton(onClick = { pending = null }, shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) { Text(tr("Batal")) } }
         )
     }
     return remember {
@@ -248,11 +249,11 @@ fun OpsHost(ops: TransferOps = Ops) {
                 Button(onClick = { ops.hideProgress() }, modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = 8.dp)) { Text(tr("Sembunyikan"), maxLines = 1) }
             },
-            dismissButton = { CancelButton("Batalkan") { ops.cancel() } })
+            dismissButton = { CancelButton(tr("Batalkan")) { ops.cancel() } })
     } else if (title != null) {
         ProgressChip("$title · ${ops.detail}", ops.progress) { ops.showProgress() }
     } else if (result != null) {
-        VaultDialog(onDismissRequest = { ops.result = null }, title = { Text(if (result.startsWith("Gagal")) "Gagal" else tr("Selesai")) }, text = { Text(result, color = MaterialTheme.colorScheme.onSurface) },
+        VaultDialog(onDismissRequest = { ops.result = null }, title = { Text(if (result.startsWith(tr("Gagal"))) tr("Gagal") else tr("Selesai")) }, text = { Text(result, color = MaterialTheme.colorScheme.onSurface) },
             confirmButton = {
                 ConfirmButton("OK") { ops.result = null }
             })
@@ -270,7 +271,7 @@ internal fun PasswordDialog(title: String, message: String, confirm: Boolean, do
     val eye: @Composable () -> Unit = {
         IconButton(onClick = { visible = !visible }) {
             Icon(if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                if (visible) "Sembunyikan password" else "Lihat password")
+                if (visible) tr("Sembunyikan password") else tr("Lihat password"))
         }
     }
     val kb = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password)
@@ -278,22 +279,22 @@ internal fun PasswordDialog(title: String, message: String, confirm: Boolean, do
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(message, color = Muted, fontSize = 13.sp)
-                OutlinedTextField(pw, { pw = it; error = null }, label = { Text("Password backup") }, singleLine = true, visualTransformation = hide, trailingIcon = eye, keyboardOptions = kb)
-                if (confirm) OutlinedTextField(pw2, { pw2 = it; error = null }, label = { Text("Ulangi password") }, singleLine = true, visualTransformation = hide, trailingIcon = eye, keyboardOptions = kb)
+                OutlinedTextField(pw, { pw = it; error = null }, label = { Text(tr("Password backup")) }, singleLine = true, visualTransformation = hide, trailingIcon = eye, keyboardOptions = kb)
+                if (confirm) OutlinedTextField(pw2, { pw2 = it; error = null }, label = { Text(tr("Ulangi password")) }, singleLine = true, visualTransformation = hide, trailingIcon = eye, keyboardOptions = kb)
                 error?.let { Text(it, color = androidx.compose.ui.graphics.Color(0xFFFF6B73), fontSize = 12.sp) }
             }
         },
         confirmButton = {
-            ConfirmButton(if (confirm) "Lanjut" else "Pulihkan") {
+            ConfirmButton(if (confirm) tr("Lanjut") else "Pulihkan") {
                 when {
-                    confirm && pw.length < 6 -> error = "Password minimal 6 karakter"
-                    confirm && pw != pw2 -> error = "Kedua password tidak sama"
-                    pw.isEmpty() -> error = "Masukkan password"
+                    confirm && pw.length < 6 -> error = tr("Password minimal 6 karakter")
+                    confirm && pw != pw2 -> error = tr("Kedua password tidak sama")
+                    pw.isEmpty() -> error = tr("Masukkan password")
                     else -> done(pw)
                 }
             }
         },
-        dismissButton = { CancelButton("Batal") { done(null) } })
+        dismissButton = { CancelButton(tr("Batal")) { done(null) } })
 }
 
 class BackupUi(val startBackup: () -> Unit, val startRestore: () -> Unit, val startFolders: (Set<java.io.File>) -> Unit)
@@ -311,11 +312,11 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
 
     fun runBackup(uri: Uri, pw: String) {
         val selected = folders
-        Ops.start("Membuat backup") { report ->
+        Ops.start(tr("Membuat backup")) { report ->
             val job = currentCoroutineContext()
             val plan = repo.planBackup(selected)
             val count = try {
-                val out = app.contentResolver.openOutputStream(uri, "w") ?: throw IOException("Tidak bisa menulis backup")
+                val out = app.contentResolver.openOutputStream(uri, "w") ?: throw IOException(tr("Tidak bisa menulis backup"))
                 BufferedOutputStream(out, 65536).use {
                     repo.backupTo(it, pw.toCharArray(), report, plan) { job.ensureActive() }
                 }
@@ -325,17 +326,17 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
             }
             job.ensureActive()
             repo.recordBackup(plan)
-            "$count file dicadangkan. Jika memakai Drive, tunggu hingga sinkronisasi selesai."
+            "$count ${tr("file dicadangkan. Jika memakai Drive, tunggu hingga sinkronisasi selesai.")}"
         }
     }
 
     fun runRestore(uri: Uri, pw: String) {
         Ops.start("Memulihkan backup", onDone = { onChangedNow() }) { report ->
             val job = currentCoroutineContext()
-            val input = app.contentResolver.openInputStream(uri) ?: throw IOException("Tidak bisa membaca file backup")
+            val input = app.contentResolver.openInputStream(uri) ?: throw IOException(tr("Tidak bisa membaca file backup"))
             input.use { raw ->
                 val r = repo.restoreFrom(BufferedInputStream(raw, 64 * 1024), pw.toCharArray(), report) { job.ensureActive() }
-                "Pemulihan selesai.\n${r.restored} file dipulihkan" + if (r.skipped > 0) ", ${r.skipped} dilewati (sudah ada atau tidak valid)." else "."
+                "${tr("Pemulihan selesai.")}\n${r.restored} ${tr("file dipulihkan")}" + if (r.skipped > 0) ", ${r.skipped} ${tr("dilewati (sudah ada atau tidak valid).")}" else "."
             }
         }
     }
@@ -353,24 +354,24 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
                     val name = app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
                         null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
                     when {
-                        name?.endsWith(".dhikabak", ignoreCase = true) != true -> "Pilih file dengan ekstensi .dhikabak."
+                        name?.endsWith(".dhikabak", ignoreCase = true) != true -> tr("Pilih file dengan ekstensi .dhikabak.")
                         app.contentResolver.openInputStream(uri)?.use {
                             val bytes = ByteArray(8)
                             java.io.DataInputStream(it).readFully(bytes)
                             bytes.contentEquals("DHIKABK1".toByteArray(Charsets.US_ASCII))
-                        } != true -> "Isi file bukan backup Astra Vault."
+                        } != true -> tr("Isi file bukan backup Astra Vault.")
                         else -> null
                     }
-                } catch (_: Exception) { "Backup tidak lengkap atau tidak dapat dibaca." }
+                } catch (_: Exception) { tr("Backup tidak lengkap atau tidak dapat dibaca.") }
             }
             if (problem == null) restoreUri = uri
             else android.widget.Toast.makeText(app, problem, android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
-    if (backupDlg) PasswordDialog(if (folders == null) "Buat Backup" else "Backup folder terpilih",
-        if (folders == null) "Simpan sebagai file baru di perangkat atau pilih Drive jika tersedia. Simpan password untuk pemulihan."
-        else "Pilih lokasi terpisah dari backup utama agar tidak tertimpa. Password diperlukan saat memulihkan.", true) { pw ->
+    if (backupDlg) PasswordDialog(if (folders == null) "Buat Backup" else tr("Backup folder terpilih"),
+        if (folders == null) tr("Simpan sebagai file baru di perangkat atau pilih Drive jika tersedia. Simpan password untuk pemulihan.")
+        else tr("Pilih lokasi terpisah dari backup utama agar tidak tertimpa. Password diperlukan saat memulihkan."), true) { pw ->
         backupDlg = false
         if (pw != null) {
             pendingPw = pw
@@ -379,7 +380,7 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
         }
     }
     restoreUri?.let { uri ->
-        PasswordDialog("Pulihkan Backup", "Masukkan password yang dipakai saat backup dibuat.", false) { pw ->
+        PasswordDialog("Pulihkan Backup", tr("Masukkan password yang dipakai saat backup dibuat."), false) { pw ->
             restoreUri = null
             if (pw != null) runRestore(uri, pw)
         }
@@ -438,7 +439,7 @@ fun rememberOriginalsRemover(): (List<Uri>) -> Unit {
     return remember {
         { uris: List<Uri> ->
             fun manual() = android.widget.Toast.makeText(ctx,
-                "${uris.size} file asli belum terhapus (lokasinya tidak mengizinkan). Hapus manual lewat Galeri/File.", android.widget.Toast.LENGTH_LONG).show()
+                "${uris.size} ${tr("file asli belum terhapus (lokasinya tidak mengizinkan). Hapus manual lewat Galeri/File.")}", android.widget.Toast.LENGTH_LONG).show()
             val media = uris.mapNotNull { mediaStoreUri(it) }
             if (android.os.Build.VERSION.SDK_INT < 30 || media.isEmpty()) manual() else {
                 val started = runCatching {
