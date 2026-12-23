@@ -142,6 +142,9 @@ class MainActivity : FragmentActivity() {
                 } else {
                     val catalog = remember(repo, version) { VaultCatalog() }
                     val homeScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+                    val stripScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+                    val directoryScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+                    var directoryOpen by remember { mutableStateOf(false) }
                     var requestImport by remember { mutableStateOf(false) }
                     val rootTab = screen == Screen.Home || screen == Screen.RootFiles || screen == Screen.Fav || screen == Screen.Settings
                     val frost = if (rootTab) rememberDockFrost() else null
@@ -172,7 +175,8 @@ class MainActivity : FragmentActivity() {
                                     { file, files -> screen = Screen.View(files, files.indexOfFirst { it.file == file.file }.coerceAtLeast(0), Screen.Home) },
                                     { screen = Screen.Fav }, { screen = Screen.Settings }, { screen = Screen.Trash }, { screen = Screen.RootFiles }, changed,
                                     showBottomNav = false,
-                                    catalog = catalog, listState = homeScroll, requestImport = requestImport, onImportHandled = { requestImport = false },
+                                    catalog = catalog, listState = homeScroll, stripScroll = stripScroll, directoryScroll = directoryScroll,
+                                    directoryOpen = directoryOpen, setDirectoryOpen = { directoryOpen = it }, requestImport = requestImport, onImportHandled = { requestImport = false },
                                     onOpenSearch = { searchState.reset(); screen = Screen.Search })
                                 Screen.Settings -> SettingsScreen(pm, repo, changed, { screen = Screen.Home }, checkUpdatesManually, checkingUpdates)
                                 Screen.Trash -> TrashScreen(repo, { screen = Screen.Home }, changed)
@@ -226,6 +230,7 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         loadLanguage(this)
+        nightMode = getSharedPreferences("appearance", 0).getBoolean("dark", false)
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         // Only external documents may be captured. The vault window stays secure.
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
@@ -260,7 +265,7 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
     }
 
     private class PreviewError(message: String) : Exception(message)
-    private data class Document(val file: File, val animation: Drawable? = null)
+    private data class Document(val file: File, val animation: Drawable? = null, val name: String = file.name)
 
     // RIFF size occupies bytes 4..7. The provider's name and MIME can be generic.
     private fun isAnimatedWebP(file: File): Boolean = file.inputStream().use {
@@ -351,7 +356,13 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
                                 throw PreviewError("Format gambar tidak dikenali atau file rusak.")
                             checkDimensions(bounds.outWidth, bounds.outHeight)
                         }
-                        Document(file)
+                        if (comic) {
+                            val name = runCatching {
+                                contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                                    null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+                            }.getOrNull()
+                            Document(file, name = name ?: "Komik.cbz")
+                        } else Document(file)
                     }
                 }
                 kotlinx.coroutines.awaitCancellation()
@@ -371,7 +382,7 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
             file.extension == "cbz" -> CbzReader(file, null, null, vertical, {
                 vertical = it
                 prefs.edit().putBoolean("externalVertical", it).apply()
-            }, fullscreen = true, onInteraction = { showControls(false) }, controlsVisible = controls, onToggleControls = { showControls(!controls) })
+            }, displayName = ready?.name ?: "Komik.cbz", fullscreen = true, onInteraction = { showControls(false) }, controlsVisible = controls, onToggleControls = { showControls(!controls) })
             else -> ZoomImage(file, animation = ready?.animation)
         }
     }
