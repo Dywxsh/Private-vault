@@ -92,10 +92,44 @@ private fun holidayArt(shelf: Boolean): androidx.compose.ui.graphics.ImageBitmap
 
 @Composable
 internal fun PeekingSanta() {
-    val art = holidayArt(false)
+    val day = !nightMode
+    val assets = LocalContext.current.assets
+    val art = if (!day) holidayArt(false) else produceState<androidx.compose.ui.graphics.ImageBitmap?>(null) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            android.util.Base64InputStream(assets.open("santa_day.b64"), android.util.Base64.DEFAULT).use {
+                val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
+                android.graphics.BitmapFactory.decodeStream(it, null, options)?.asImageBitmap()
+            }
+        }
+    }.value
     // The mittens extend below the measured edge and sit above the PIN card.
     androidx.compose.foundation.Canvas(Modifier.width(174.dp).height(108.dp).zIndex(1f)) {
         if (art == null) return@Canvas
+        if (day) {
+            // Use the supplied image's card edge as the baseline, leaving both hands over the rim.
+            val factor = size.width / 1536f
+            withTransform({ translate(0f, size.height - 1198f * factor); scale(factor, factor, Offset.Zero) }) {
+                val silhouette = Path().apply {
+                    moveTo(98f,1198f)
+                    cubicTo(130f,1100f,245f,1050f,321f,1072f)
+                    cubicTo(208f,978f,287f,805f,357f,718f)
+                    lineTo(288f,676f); lineTo(376f,637f); lineTo(349f,565f)
+                    lineTo(451f,592f); lineTo(427f,511f); lineTo(519f,552f)
+                    lineTo(559f,476f); lineTo(603f,500f)
+                    cubicTo(707f,366f,802f,288f,1018f,400f)
+                    cubicTo(1183f,480f,1213f,626f,1271f,846f)
+                    cubicTo(1445f,807f,1492f,1060f,1325f,1087f)
+                    cubicTo(1382f,1123f,1390f,1150f,1418f,1198f)
+                    lineTo(1329f,1198f)
+                    cubicTo(1302f,1380f,1099f,1378f,1096f,1198f)
+                    lineTo(425f,1198f)
+                    cubicTo(388f,1356f,219f,1324f,177f,1198f)
+                    close()
+                }
+                clipPath(silhouette) { drawImage(art, dstOffset = IntOffset.Zero, dstSize = IntSize(1536,2048)) }
+            }
+            return@Canvas
+        }
         val k = size.width / 1086f
         withTransform({ translate(0f, size.height - 847f * k); scale(k, k, Offset.Zero) }) {
             val outline = Path().apply {
