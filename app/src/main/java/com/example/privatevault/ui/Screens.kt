@@ -481,8 +481,18 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
     var refreshing by remember { mutableStateOf(false) }
     var refreshId by remember { mutableIntStateOf(0) }
     val refreshContext = LocalContext.current
-    val dashboardPrefs = remember { refreshContext.getSharedPreferences("appearance", 0) }
-    var dashboardBackground by remember { mutableStateOf(dashboardPrefs.readCardBackground()) }
+    var dashboardBackground by remember { mutableStateOf<CardBackground?>(null) }
+    LaunchedEffect(Unit) {
+        try {
+            val stored = CardStore.load(refreshContext.applicationContext)
+            if (dashboardBackground == null) dashboardBackground = stored
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            android.widget.Toast.makeText(refreshContext,
+                "Latar lama tidak dapat dibuka. Pilih ulang foto melalui ikon pensil.", 1).show()
+        }
+    }
     var pendingCrop by remember { mutableStateOf<CardBackground?>(null) }
     var cardAspect by remember { mutableFloatStateOf(1.8f) }
     val backgroundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -493,15 +503,8 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
     }
     pendingCrop?.let { initial ->
         CardCropDialog(initial, cardAspect, cancel = { pendingCrop = null }) { crop ->
-            try {
-                refreshContext.contentResolver.takePersistableUriPermission(
-                    Uri.parse(crop.uri), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                crop.save(dashboardPrefs)
-                dashboardBackground = crop
-                pendingCrop = null
-            } catch (_: SecurityException) {
-                android.widget.Toast.makeText(refreshContext, "Akses foto gagal. Pilih foto lain.", android.widget.Toast.LENGTH_LONG).show()
-            }
+            dashboardBackground = crop
+            pendingCrop = null
         }
     }
     LaunchedEffect(catalog, refreshId) {
@@ -609,7 +612,9 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
         }, isRefreshing = refreshing, onRefresh = {
             if (!refreshing) { refreshing = true; refreshId++ }
         }, modifier = Modifier.fillMaxSize().padding(pad)) {
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val folderWidth = (LocalConfiguration.current.screenWidthDp * .355f).dp.coerceIn(116.dp, 148.dp)
+        val coverHeight = folderWidth * .66f
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             item(key = "cover", contentType = "cover") {
                 VaultDashboardHeader(all.size, folders.size, home != null, onOpenSearch, onFav,
                     dashboardBackground, { cardAspect = it }) {
@@ -622,7 +627,7 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable { setDirectoryOpen(true) }.padding(vertical = 5.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             Icon(Icons.Default.ViewList, null, Modifier.offset(y = 3.dp).size(23.dp), tint = Accent)
-                            Text(tr("Folder saya"), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                            Text(tr("Folder saya"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                         Text("${tr("Lihat semua")} (${folders.size})", Modifier.padding(start = 30.dp), color = Accent, fontSize = 10.sp, lineHeight = 13.sp)
                     }
@@ -631,11 +636,11 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
             }
             if (home != null && folders.isEmpty()) item(key = "first-folder") {
                 Box(Modifier.fillMaxWidth()) {
-                    Column(Modifier.width(152.dp).border(1.dp, Accent.copy(.46f), RoundedCornerShape(18.dp)).glassSurface(RoundedCornerShape(18.dp))
-                        .clip(RoundedCornerShape(18.dp)).clickable { newDialog = true },
+                    Column(Modifier.width(folderWidth).border(1.dp, Accent.copy(.46f), RoundedCornerShape(15.dp)).glassSurface(RoundedCornerShape(15.dp))
+                        .clip(RoundedCornerShape(15.dp)).clickable { newDialog = true },
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.fillMaxWidth().height(104.dp).background(Accent.copy(.12f)), Alignment.Center) {
-                            Icon(Icons.Default.Add, null, Modifier.size(40.dp), tint = Accent)
+                        Box(Modifier.fillMaxWidth().height(coverHeight).background(Accent.copy(.12f)), Alignment.Center) {
+                            Icon(Icons.Default.Add, null, Modifier.size(34.dp), tint = Accent)
                         }
                         Text(tr("Buat folder"), Modifier.padding(vertical = 8.dp), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
@@ -645,10 +650,10 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
                 LazyRow(state = stripScroll, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(folders, key = { it.absolutePath }, contentType = { "folder" }) { f ->
                         val cover = home?.covers?.get(f)
-                        Column(Modifier.width(152.dp).border(1.dp, Accent.copy(.46f), RoundedCornerShape(18.dp)).glassSurface(RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp))
+                        Column(Modifier.width(folderWidth).border(1.dp, Accent.copy(.46f), RoundedCornerShape(15.dp)).glassSurface(RoundedCornerShape(15.dp)).clip(RoundedCornerShape(15.dp))
                             .bouncyClick(onClick = { onFolder(f) }, onLongClick = { actionFolder = f })) {
-                            Box(Modifier.fillMaxWidth().height(104.dp).background(Brush.linearGradient(listOf(Color(0xFFB3DCF1), Color(0xFFE5F4FC)))), contentAlignment = Alignment.Center) {
-                                if (cover != null) FolderCover(repo, cover) else Icon(Icons.Default.Folder, null, tint = Accent, modifier = Modifier.size(38.dp))
+                            Box(Modifier.fillMaxWidth().height(coverHeight).background(Brush.linearGradient(listOf(Color(0xFFB3DCF1), Color(0xFFE5F4FC)))), contentAlignment = Alignment.Center) {
+                                if (cover != null) FolderCover(repo, cover) else Icon(Icons.Default.Folder, null, tint = Accent, modifier = Modifier.size(32.dp))
                                 Text("${home?.counts?.get(f) ?: 0}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                                     modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color(0x99000000), RoundedCornerShape(10.dp)).padding(horizontal = 7.dp, vertical = 2.dp))
                             }
@@ -664,7 +669,7 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
             }
             item(key = "recent-heading", contentType = "heading") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Media terbaru"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    Text(tr("Media terbaru"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 }
             }
             item(key = "filters", contentType = "filters") {
