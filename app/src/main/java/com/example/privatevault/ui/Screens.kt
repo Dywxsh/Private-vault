@@ -616,8 +616,8 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
         }, isRefreshing = refreshing, onRefresh = {
             if (!refreshing) { refreshing = true; refreshId++ }
         }, modifier = Modifier.fillMaxSize().padding(pad)) {
-        val folderWidth = (LocalConfiguration.current.screenWidthDp * .355f).dp.coerceIn(116.dp, 148.dp)
-        val coverHeight = folderWidth * .66f
+        val folderWidth = (LocalConfiguration.current.screenWidthDp * .385f).dp.coerceIn(126.dp, 160.dp)
+        val coverHeight = folderWidth * .68f
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             item(key = "cover", contentType = "cover") {
                 VaultDashboardHeader(all.size, folders.size, home != null, onOpenSearch, onFav,
