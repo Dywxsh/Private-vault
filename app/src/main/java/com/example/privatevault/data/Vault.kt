@@ -37,7 +37,7 @@ data class VaultFile(val file: File) {
     val type: MediaType? get() = when (file.extension.lowercase()) {
         "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif" -> MediaType.PHOTO
         "mp4", "m4v", "mov", "webm", "mkv", "3gp" -> MediaType.VIDEO
-        "cbz" -> MediaType.COMIC
+        "cbz", "cbr", "zip", "pdf" -> MediaType.COMIC
         else -> null
     }
 }
@@ -547,13 +547,15 @@ class VaultRepository(private val ctx: Context) {
     fun setComicCover(f: VaultFile, entryName: String): Boolean {
         if (f.type != MediaType.COMIC || entryName.contains("..") || entryName.startsWith("/")) return false
         val plain = runCatching { open(f) }.getOrNull() ?: return false
+        var converted: File? = null
         val thumb = try {
-            ZipFile(plain).use { zip ->
+            if (plain.extension.equals("cbr", true)) converted = convertCbr(plain, cache)
+            ZipFile(converted ?: plain).use { zip ->
                 val entry = zip.getEntry(entryName) ?: return false
                 if (entry.isDirectory) return false
                 comicFrame(zip, entry)
             }
-        } catch (_: Exception) { null } finally { plain.delete() } ?: return false
+        } catch (_: Exception) { null } finally { converted?.delete(); plain.delete() } ?: return false
         val temp = File(cache, "cbz_cover_${System.nanoTime()}.jpg")
         val target = thumbFile(f.file)
         val staged = File(File(target.parentFile, ".tmp-" + System.nanoTime()).apply { mkdirs() }, target.name)
@@ -677,7 +679,15 @@ class VaultRepository(private val ctx: Context) {
     private fun makeThumb(plain: File, coverEntry: String? = null): Bitmap? = when (VaultFile(plain).type) {
         MediaType.PHOTO -> sampled { plain.inputStream() }?.let { applyExif(it, plain.path) }
         MediaType.VIDEO -> videoThumb(plain.path)
-        MediaType.COMIC -> ZipFile(plain).use { z -> comicThumb(z, coverEntry) }
+        MediaType.COMIC -> when (plain.extension.lowercase()) {
+            "pdf" -> openPdf(plain).use { it.pageBitmap(0, 384) }
+            "cbr" -> {
+                val converted = convertCbr(plain, cache, firstOnly = coverEntry == null)
+                try { ZipFile(converted).use { comicThumb(it, coverEntry) } }
+                finally { converted.delete() }
+            }
+            else -> ZipFile(plain).use { z -> comicThumb(z, coverEntry) }
+        }
         null -> null
     }
 
