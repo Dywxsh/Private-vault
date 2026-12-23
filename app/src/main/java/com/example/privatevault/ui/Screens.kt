@@ -433,6 +433,7 @@ private fun ThumbPlaceholder(f: VaultFile) {
 /** Beri tahu pengguna hasil impor (berapa file masuk, berapa dilewati). */
 internal class VaultCatalog {
     internal var home: HomeData? = null
+    internal var wallpaper: CardBackground? = null
     internal val lists = mutableMapOf<String, List<VaultFile>>()
 }
 
@@ -481,8 +482,11 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
     var refreshing by remember { mutableStateOf(false) }
     var refreshId by remember { mutableIntStateOf(0) }
     val refreshContext = LocalContext.current
-    var dashboardBackground by remember { mutableStateOf<CardBackground?>(null) }
+    // This catalog lives only while the vault is unlocked. Avoid a blank frame on tab changes.
+    var dashboardBackground by remember { mutableStateOf(catalog.wallpaper) }
+    SideEffect { catalog.wallpaper = dashboardBackground }
     LaunchedEffect(Unit) {
+        if (dashboardBackground != null) return@LaunchedEffect
         try {
             val stored = CardStore.load(refreshContext.applicationContext)
             if (dashboardBackground == null) dashboardBackground = stored
