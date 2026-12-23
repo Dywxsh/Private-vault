@@ -114,25 +114,25 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
 
     if (confirmDelete) VaultDialog(
         onDismissRequest = { confirmDelete = false },
-        title = { Text("Hapus file?") },
-        text = { Text("File akan dipindahkan ke Sampah selama 30 hari.") },
-        confirmButton = { ConfirmButton("Hapus", destructive = true) {
+        title = { Text(tr("Hapus file?")) },
+        text = { Text(tr("File akan dipindahkan ke Sampah selama 30 hari.")) },
+        confirmButton = { ConfirmButton(tr("Hapus"), destructive = true) {
             confirmDelete = false
             scope.launch { withContext(Dispatchers.IO) { repo.delete(current) }; onChanged(); onBack() }
         } },
-        dismissButton = { CancelButton("Batal") { confirmDelete = false } }
+        dismissButton = { CancelButton(tr("Batal")) { confirmDelete = false } }
     )
     if (infoVisible) VaultDialog(
         onDismissRequest = { infoVisible = false },
-        title = { Text("Informasi File") },
+        title = { Text(tr("Informasi File")) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Nama: ${current.name}")
-            Text("Jenis: ${current.file.extension.uppercase()}")
-            Text("Ukuran: ${android.text.format.Formatter.formatShortFileSize(LocalContext.current, current.file.length())}")
-            Text("Lokasi: ${current.file.parentFile?.name ?: "Penyimpanan"}")
-            Text("Diubah: ${java.util.Date(current.file.lastModified())}")
+            Text("${tr("Nama")}: ${current.name}")
+            Text("${tr("Jenis")}: ${current.file.extension.uppercase()}")
+            Text("${tr("Ukuran")}: ${android.text.format.Formatter.formatShortFileSize(LocalContext.current, current.file.length())}")
+            Text("${tr("Lokasi")}: ${current.file.parentFile?.name ?: tr("Penyimpanan")}")
+            Text("${tr("Diubah")}: ${java.util.Date(current.file.lastModified())}")
         } },
-        confirmButton = { ConfirmButton("Tutup") { infoVisible = false } }
+        confirmButton = { ConfirmButton(tr("Tutup")) { infoVisible = false } }
     )
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -180,7 +180,7 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
                                 scope.launch {
                                     val ok = withContext(Dispatchers.IO) { repo.setComicCover(current, entry) }
                                     android.widget.Toast.makeText(ctx,
-                                        if (ok) "Sampul CBZ berhasil diperbarui" else "Gagal menyimpan sampul CBZ",
+                                        if (ok) tr("Sampul CBZ berhasil diperbarui") else tr("Gagal menyimpan sampul CBZ"),
                                         android.widget.Toast.LENGTH_SHORT).show()
                                     if (ok) onChanged()
                                 }
@@ -188,7 +188,7 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
                         null -> Unit
                     }
                 } else Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    if (!opened.first) CircularProgressIndicator() else Text("File tidak dapat dibuka", color = Color.White)
+                    if (!opened.first) CircularProgressIndicator() else Text(tr("File tidak dapat dibuka"), color = Color.White)
                 }
             }
         }
@@ -202,7 +202,7 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
                     onClick = onBack,
                     modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
                         .background(Color(0xAA101827), androidx.compose.foundation.shape.CircleShape)
-                ) { Icon(Icons.Default.ArrowBack, "Kembali", tint = Color.White) }
+                ) { Icon(Icons.Default.ArrowBack, tr("Kembali"), tint = Color.White) }
                 Row(
                     Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
                         .background(Color(0xCC111827), androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
@@ -214,19 +214,19 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
                         favorite = !favorite
                         repo.setFav(current, favorite)
                         onChanged()
-                    }) { Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favorit", tint = if (favorite) Color(0xFFFF6685) else Color.White) }
+                    }) { Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, tr("Favorit"), tint = if (favorite) Color(0xFFFF6685) else Color.White) }
                     if (current.type != MediaType.COMIC) IconButton(onClick = { export(listOf(current)) }, enabled = !Ops.running) {
-                        Icon(Icons.Default.FileDownload, "Keluarkan file", tint = Color.White)
+                        Icon(Icons.Default.FileDownload, tr("Keluarkan file"), tint = Color.White)
                     }
-                    IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Hapus", tint = Color.White) }
-                    IconButton(onClick = { infoVisible = true }) { Icon(Icons.Default.Info, "Informasi", tint = Color.White) }
+                    IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, tr("Hapus"), tint = Color.White) }
+                    IconButton(onClick = { infoVisible = true }) { Icon(Icons.Default.Info, tr("Informasi"), tint = Color.White) }
                 }
                 // Tombol putar layar (portrait <-> landscape), berguna saat rotasi otomatis di HP mati.
                 IconButton(
                     onClick = toggleOrientation,
                     modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
                         .background(Color(0xAA101827), androidx.compose.foundation.shape.CircleShape)
-                ) { Icon(Icons.Default.ScreenRotation, "Putar layar", tint = Color.White) }
+                ) { Icon(Icons.Default.ScreenRotation, tr("Putar layar"), tint = Color.White) }
                 // Penghitung file hanya untuk foto; video dan komik punya kontrol sendiri di bagian bawah.
                 if (safeFiles.size > 1 && current.type == MediaType.PHOTO) Text(
                     "${pager.currentPage + 1} / ${safeFiles.size}",
@@ -319,7 +319,7 @@ fun ZoomImage(file: File, animation: android.graphics.drawable.Drawable? = null,
             modifier = modifier,
             factory = { context -> android.widget.ImageView(context).apply {
                 scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                contentDescription = "Animasi WebP, cubit untuk memperbesar"
+                contentDescription = tr("Animasi WebP, cubit untuk memperbesar")
             } },
             update = { if (it.drawable !== animation) it.setImageDrawable(animation) }
         )
@@ -348,7 +348,7 @@ fun ZoomImage(file: File, animation: android.graphics.drawable.Drawable? = null,
     coil.compose.AsyncImage(
         model = request,
         imageLoader = ViewerImages.loader(ctx),
-        contentDescription = "Foto, cubit untuk memperbesar",
+        contentDescription = tr("Foto, cubit untuk memperbesar"),
         contentScale = ContentScale.Fit,
         modifier = modifier
     )
@@ -506,7 +506,7 @@ fun VideoPlayer(
             setShutterBackgroundColor(android.graphics.Color.BLACK)
         } }, Modifier.fillMaxSize())
 
-        if (playbackError) Text("Video tidak bisa diputar. Periksa izin dan format file.",
+        if (playbackError) Text(tr("Video tidak bisa diputar. Periksa izin dan format file."),
             Modifier.align(Alignment.Center).padding(28.dp), color = Color.White)
         // Lapisan gestur: ketuk = tampil/sembunyi kontrol, ketuk dua kali = loncat 10 dtk, geser vertikal = kecerahan/volume.
         Box(Modifier.fillMaxSize()
@@ -537,7 +537,7 @@ fun VideoPlayer(
         ) {
             Icon(if (seekForward) Icons.Default.Forward10 else Icons.Default.Replay10, null, tint = Color.White)
             Spacer(Modifier.width(6.dp))
-            Text(if (seekForward) "+10 dtk" else "-10 dtk", color = Color.White, fontSize = 13.sp)
+            Text(if (seekForward) tr("+10 dtk") else tr("-10 dtk"), color = Color.White, fontSize = 13.sp)
         }
         hudIcon?.let { icon ->
             Column(Modifier.align(Alignment.Center).background(Color(0xAA000000), androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(18.dp),
@@ -554,12 +554,12 @@ fun VideoPlayer(
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp)
                     .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))))
                 Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ seekBy(-10_000L); interaction++ }, Modifier.size(52.dp)) { Icon(Icons.Default.Replay10, "Mundur 10 detik", tint = Color.White, modifier = Modifier.size(34.dp)) }
+                    IconButton({ seekBy(-10_000L); interaction++ }, Modifier.size(52.dp)) { Icon(Icons.Default.Replay10, tr("Mundur 10 detik"), tint = Color.White, modifier = Modifier.size(34.dp)) }
                     Box(Modifier.size(68.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0x99101827)).clickable { togglePlay() }, contentAlignment = Alignment.Center) {
                         if (buffering && !isPlaying) CircularProgressIndicator(Modifier.size(32.dp), color = Color.White, strokeWidth = 3.dp)
-                        else Icon(if (ended) Icons.Default.Replay else if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Putar atau jeda", tint = Color.White, modifier = Modifier.size(40.dp))
+                        else Icon(if (ended) Icons.Default.Replay else if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, tr("Putar atau jeda"), tint = Color.White, modifier = Modifier.size(40.dp))
                     }
-                    IconButton({ seekBy(10_000L); interaction++ }, Modifier.size(52.dp)) { Icon(Icons.Default.Forward10, "Maju 10 detik", tint = Color.White, modifier = Modifier.size(34.dp)) }
+                    IconButton({ seekBy(10_000L); interaction++ }, Modifier.size(52.dp)) { Icon(Icons.Default.Forward10, tr("Maju 10 detik"), tint = Color.White, modifier = Modifier.size(34.dp)) }
                 }
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                     val maxPos = duration.coerceAtLeast(1L).toFloat()
@@ -590,10 +590,10 @@ fun VideoPlayer(
                                     }
                                 }
                             }
-                            IconButton({ loop = !loop; interaction++ }) { Icon(if (loop) Icons.Default.RepeatOne else Icons.Default.Repeat, "Ulangi video", tint = if (loop) Accent else Color.White) }
-                            IconButton({ muted = !muted; interaction++ }) { Icon(if (muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, "Bisukan", tint = Color.White) }
+                            IconButton({ loop = !loop; interaction++ }) { Icon(if (loop) Icons.Default.RepeatOne else Icons.Default.Repeat, tr("Ulangi video"), tint = if (loop) Accent else Color.White) }
+                            IconButton({ muted = !muted; interaction++ }) { Icon(if (muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, tr("Bisukan"), tint = Color.White) }
                         }
-                        IconButton(onToggleOrientation) { Icon(if (landscape) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, "Layar penuh / landscape", tint = Color.White) }
+                        IconButton(onToggleOrientation) { Icon(if (landscape) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, tr("Layar penuh / landscape"), tint = Color.White) }
                     }
                 }
             }
@@ -609,10 +609,10 @@ private fun CbzCoverPicker(book: CbzBook, names: List<String>, initial: String, 
     )
     VaultDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Pilih sampul komik") },
+        title = { Text(tr("Pilih sampul komik")) },
         text = {
             Column {
-                Text("Ketuk halaman yang ingin dijadikan sampul.", color = Muted, fontSize = 13.sp)
+                Text(tr("Ketuk halaman yang ingin dijadikan sampul."), color = Muted, fontSize = 13.sp)
                 Spacer(Modifier.height(10.dp))
                 androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
                     state = gridState,
@@ -649,8 +649,8 @@ private fun CbzCoverPicker(book: CbzBook, names: List<String>, initial: String, 
                 }
             }
         },
-        confirmButton = { ConfirmButton("Jadikan sampul") { onPick(selected) } },
-        dismissButton = { CancelButton("Batal") { onDismiss() } }
+        confirmButton = { ConfirmButton(tr("Jadikan sampul")) { onPick(selected) } },
+        dismissButton = { CancelButton(tr("Batal")) { onDismiss() } }
     )
 }
 
@@ -711,12 +711,12 @@ fun CbzReader(
         ready != null && ready.pages.isNotEmpty() ->
             CbzReaderContent(input, displayName, ready, previous, next, verticalMode, setVertical, locked, toggleLock, fullscreen, onInteraction, controlsVisible, onToggleControls, onSetCover)
         finished -> Box(Modifier.fillMaxSize().background(Bg), Alignment.Center) {
-            Text("Arsip tidak berisi gambar, rusak, atau terkunci", color = Accent)
+            Text(tr("Arsip tidak berisi gambar, rusak, atau terkunci"), color = Accent)
         }
         else -> Box(Modifier.fillMaxSize().background(Bg), Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 CircularProgressIndicator(color = Accent)
-                Text("Membuka komik…", color = Accent, fontSize = 13.sp)
+                Text(tr("Membuka komik…"), color = Accent, fontSize = 13.sp)
             }
         }
     }
@@ -759,10 +759,10 @@ private fun CbzReaderContent(
             // No exported page depends on the reader's extraction directory.
             val archive = runCatching { ZipFile(file) }.getOrNull()
             if (archive == null) {
-                transfers.result = "Arsip tidak dapat dibuka kembali."
+                transfers.result = tr("Arsip tidak dapat dibuka kembali.")
             } else {
                 val range = exportRange
-                transfers.start("Menyimpan halaman komik", cleanup = { archive.close() }) { report ->
+                transfers.start(tr("Menyimpan halaman komik"), cleanup = { archive.close() }) { report ->
                     val total = range.count()
                     var saved = 0
                     try {
@@ -798,22 +798,22 @@ private fun CbzReaderContent(
                                 throw e
                             }
                             saved++
-                            report(saved.toFloat() / total, "$saved dari $total halaman")
+                            report(saved.toFloat() / total, "$saved ${tr("dari")} $total ${tr("halaman")}")
                         }
-                        "$saved halaman disimpan"
+                        "$saved ${tr("halaman disimpan")}"
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        "Penyimpanan terhenti. $saved dari $total halaman berhasil disimpan."
+                        "${tr("Penyimpanan terhenti.")} $saved ${tr("dari")} $total ${tr("halaman disimpan")}."
                     }
                 }
             }
         }
     }
     if (exportMenu) VaultDialog(onDismissRequest = { exportMenu = false },
-        title = { Text("Simpan gambar di luar brankas") },
+        title = { Text(tr("Simpan gambar di luar brankas")) },
         text = { Column {
-            listOf("Halaman ${currentIndex+1}" to currentIndex..currentIndex, "Semua halaman (${names.size})" to names.indices).forEach { (label, range) ->
+            listOf("${tr("Halaman")} ${currentIndex+1}" to currentIndex..currentIndex, "${tr("Semua halaman")} (${names.size})" to names.indices).forEach { (label, range) ->
                 FilledTonalButton(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), onClick = {
                     exportMenu = false
@@ -870,7 +870,7 @@ private fun CbzReaderContent(
         previousPage = pager.currentPage
     }
     if (names.isEmpty()) {
-        Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Arsip tidak berisi gambar, rusak, atau terkunci", color = Color.White) }
+        Box(Modifier.fillMaxSize(), Alignment.Center) { Text(tr("Arsip tidak berisi gambar, rusak, atau terkunci"), color = Color.White) }
         return
     }
     Box(Modifier.fillMaxSize().background(Bg)) {
@@ -939,16 +939,16 @@ private fun CbzReaderContent(
                     selectedContainerColor = Color(0xFF91DEFF), selectedLabelColor = Color(0xFF072238))
                 if (toggleLock != null) IconButton(onClick = toggleLock, modifier = Modifier.size(40.dp)) {
                     Icon(if (locked) Icons.Default.Lock else Icons.Default.LockOpen,
-                        if (locked) "Buka kunci perpindahan file" else "Kunci perpindahan file",
+                        if (locked) tr("Buka kunci perpindahan file") else tr("Kunci perpindahan file"),
                         tint = if (locked) Color(0xFFFFD574) else Color.White)
                 }
                 FilterChip(selected = !verticalMode, onClick = { setVertical(false) }, colors = contrast, label = { Text(tr("Geser")) })
                 FilterChip(selected = verticalMode, onClick = { setVertical(true) }, colors = contrast, label = { Text(tr("Gulir")) })
                 IconButton({ if (transfers.running) transfers.showProgress() else exportMenu = true }, Modifier.size(36.dp)) {
-                    Icon(Icons.Default.FileDownload, "Simpan halaman", tint = Color.White)
+                    Icon(Icons.Default.FileDownload, tr("Simpan halaman"), tint = Color.White)
                 }
                 if (onSetCover != null) IconButton(onClick = { coverCandidate = names[currentIndex.coerceIn(0, names.lastIndex)] }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.AddPhotoAlternate, "Jadikan sampul", tint = Color.White)
+                    Icon(Icons.Default.AddPhotoAlternate, tr("Jadikan sampul"), tint = Color.White)
                 }
             }
             Row(
@@ -959,7 +959,7 @@ private fun CbzReaderContent(
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 if (toggleLock != null) IconButton(onClick = { previous?.invoke() }, enabled = previous != null) {
-                    Icon(Icons.Default.SkipPrevious, "Komik sebelumnya", tint = Color.White.copy(alpha = if (previous == null) .32f else 1f))
+                    Icon(Icons.Default.SkipPrevious, tr("Komik sebelumnya"), tint = Color.White.copy(alpha = if (previous == null) .32f else 1f))
                 }
                 Text("${currentIndex + 1}", color = Color.White)
                 Slider(
@@ -975,7 +975,7 @@ private fun CbzReaderContent(
                 )
                 Text("${names.size}", color = Color.White)
                 if (toggleLock != null) IconButton(onClick = { next?.invoke() }, enabled = next != null) {
-                    Icon(Icons.Default.SkipNext, "Komik berikutnya", tint = Color.White.copy(alpha = if (next == null) .32f else 1f))
+                    Icon(Icons.Default.SkipNext, tr("Komik berikutnya"), tint = Color.White.copy(alpha = if (next == null) .32f else 1f))
                 }
             }
         } }
@@ -1119,7 +1119,7 @@ private fun CbzPage(book: CbzBook, index: Int, vertical: Boolean) {
             coil.compose.AsyncImage(
                 model = request,
                 imageLoader = ViewerImages.loader(context),
-                contentDescription = "Halaman ${index + 1}",
+                contentDescription = "${tr("Halaman")} ${index + 1}",
                 modifier = pageModifier.background(Bg),
                 contentScale = if (vertical) ContentScale.FillWidth else ContentScale.Fit
             )
@@ -1136,7 +1136,7 @@ private fun CbzPage(book: CbzBook, index: Int, vertical: Boolean) {
         if (extracted == false || (extracted == true && bitmap == null)) {
             CbzPageError(pageModifier, index, retry = { retry++ })
         } else if (bitmap != null) {
-            Image(bitmap!!.asImageBitmap(), "Halaman ${index + 1}", pageModifier.background(Bg),
+            Image(bitmap!!.asImageBitmap(), "${tr("Halaman")} ${index + 1}", pageModifier.background(Bg),
                 contentScale = if (vertical) ContentScale.FillWidth else ContentScale.Fit)
         } else {
             CbzPageLoading(pageModifier)
@@ -1155,8 +1155,8 @@ private fun CbzPageLoading(modifier: Modifier) {
 private fun CbzPageError(modifier: Modifier, index: Int, retry: () -> Unit) {
     Box(modifier.background(Bg), Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Halaman ${index + 1} tidak dapat dibuka", color = Accent, fontSize = 13.sp)
-            TextButton(onClick = retry) { Text("Coba lagi") }
+            Text(tr("Halaman %d tidak dapat dibuka").format(index + 1), color = Accent, fontSize = 13.sp)
+            TextButton(onClick = retry) { Text(tr("Coba lagi")) }
         }
     }
 }
@@ -1183,7 +1183,7 @@ private fun PdfPages(file: File, controls: Boolean, toggle: () -> Unit) {
     }
     if (total <= 0) {
         Box(Modifier.fillMaxSize().background(Bg), Alignment.Center) {
-            if (total < 0) CircularProgressIndicator() else Text("PDF rusak atau dilindungi kata sandi.", color = Accent)
+            if (total < 0) CircularProgressIndicator() else Text(tr("PDF rusak atau dilindungi kata sandi."), color = Accent)
         }
         return
     }
@@ -1201,9 +1201,9 @@ private fun PdfPages(file: File, controls: Boolean, toggle: () -> Unit) {
             val zoom = remember(file, index) { CbzZoom() }
             val image = bitmap
             Box(Modifier.fillMaxSize().cbzZoom(zoom, zoom.scale > 1.001f, toggle, {}), Alignment.Center) {
-                if (done && image == null) Text("Halaman gagal dimuat.", color = Accent)
-                else if (image == null) Text("Memuat halaman ${index + 1}…", color = Accent)
-                else Image(image.asImageBitmap(), "Halaman ${index + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                if (done && image == null) Text(tr("Halaman gagal dimuat."), color = Accent)
+                else if (image == null) Text(tr("Memuat halaman %d…").format(index + 1), color = Accent)
+                else Image(image.asImageBitmap(), "${tr("Halaman")} ${index + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             }
         }
         if (controls) {
@@ -1211,10 +1211,10 @@ private fun PdfPages(file: File, controls: Boolean, toggle: () -> Unit) {
                 .background(Color(0xDC101827), androidx.compose.foundation.shape.CircleShape),
                 verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) } },
-                    enabled = pager.currentPage > 0) { Icon(Icons.Default.ChevronLeft, "Sebelumnya", tint = Color.White) }
+                    enabled = pager.currentPage > 0) { Icon(Icons.Default.ChevronLeft, tr("Sebelumnya"), tint = Color.White) }
                 Text("${pager.currentPage + 1} / $total", color = Color.White)
                 IconButton({ scope.launch { pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(total - 1)) } },
-                    enabled = pager.currentPage < total - 1) { Icon(Icons.Default.ChevronRight, "Selanjutnya", tint = Color.White) }
+                    enabled = pager.currentPage < total - 1) { Icon(Icons.Default.ChevronRight, tr("Selanjutnya"), tint = Color.White) }
             }
         }
     }
