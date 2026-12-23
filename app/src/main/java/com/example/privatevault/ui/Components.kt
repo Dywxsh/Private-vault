@@ -62,7 +62,7 @@ fun ConfirmButton(text: String, destructive: Boolean = false, enabled: Boolean =
 }
 
 @Composable
-fun CancelButton(text: String = "Batal", enabled: Boolean = true, onClick: () -> Unit) {
+fun CancelButton(text: String = tr("Batal"), enabled: Boolean = true, onClick: () -> Unit) {
     OutlinedButton(onClick = onClick, enabled = enabled, shape = androidx.compose.foundation.shape.CircleShape) { Text(tr(text)) }
 }
 
@@ -102,10 +102,10 @@ fun ProgressChip(text: String, progress: Float?, onClick: () -> Unit) {
                 }
                 Column(Modifier.weight(1f)) {
                     Text(tr(text.substringBefore(" · ")), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    Text(text.substringAfter(" · ", "Lihat progres"), color = Muted, fontSize = 12.sp,
+                    Text(text.substringAfter(" · ", tr("Lihat progres")), color = Muted, fontSize = 12.sp,
                         maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
-                Icon(Icons.Default.ExpandLess, "Tampilkan progres", tint = Accent)
+                Icon(Icons.Default.ExpandLess, tr("Tampilkan progres"), tint = Accent)
             }
         }
     }
@@ -342,7 +342,7 @@ internal fun TagEditor(repo: VaultRepository, files: List<VaultFile>, cancel: ()
                 if (failed) Text(tr("Tag gagal disimpan."), color = MaterialTheme.colorScheme.error)
             }
         }, confirmButton = {
-            ConfirmButton(if (remove) "Hapus" else "Tambahkan", enabled = tags.isNotEmpty() && !busy && existing?.isSuccess == true) {
+            ConfirmButton(if (remove) tr("Hapus") else "Tambahkan", enabled = tags.isNotEmpty() && !busy && existing?.isSuccess == true) {
                 val selected = files.toList()
                 busy = true
                 scope.launch {
