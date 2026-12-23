@@ -40,6 +40,7 @@ internal fun SupportLinks() {
     TextButton(onClick = { open = true }) { Text("Support me") }
     if (open) VaultDialog({ open = false }, title = { Text("Support me") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ActionRow(Icons.Default.Language, "Donasi · SociaBuzz") { visit("https://sociabuzz.com/dywxsh") }
             ActionRow(ImageVector.vectorResource(R.drawable.instagram_outline), "Instagram · @xiaowxsh") { visit("https://www.instagram.com/xiaowxsh/") }
             ActionRow(Icons.Default.Language, "Website Dhika App") { visit("https://dhikaapp.spiffychili128.chatgpt.site/#atas") }
         }
