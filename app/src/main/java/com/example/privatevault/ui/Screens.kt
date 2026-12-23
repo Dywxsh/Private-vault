@@ -141,7 +141,7 @@ fun LockScreen(pm: PinManager, onUnlocked: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        if (nightMode) PeekingSanta() else Spacer(Modifier.height(54.dp))
+        PeekingSanta()
         Column(Modifier.widthIn(max = 380.dp).fillMaxWidth().shadow(10.dp, RoundedCornerShape(36.dp))
             .background(Card).padding(horizontal = 12.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
@@ -259,7 +259,7 @@ private fun fileTypeSortRank(file: VaultFile): Int = when (file.file.extension.l
     "png" -> 2
     "jpg" -> 3
     "jpeg" -> 4
-    "cbz" -> 5
+    "cbz", "zip", "pdf", "cbr" -> 5
     else -> 6
 }
 
@@ -405,7 +405,7 @@ fun Thumb(repo: VaultRepository, f: VaultFile, modifier: Modifier = Modifier, se
         if (f.type == MediaType.VIDEO) Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0x77000000)), contentAlignment = Alignment.Center) {
             Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(22.dp))
         }
-        if (f.type == MediaType.COMIC) Text("CBZ", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+        if (f.type == MediaType.COMIC) Text(f.file.extension.uppercase(), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color(0x99000000), RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
         if (selected == true) Box(Modifier.fillMaxSize().background(Color(0x552F7BFF)))
         if (selected != null) Box(Modifier.align(Alignment.TopStart).padding(6.dp).size(22.dp).clip(CircleShape)
@@ -606,7 +606,7 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
         }, modifier = Modifier.fillMaxSize().padding(pad)) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item(key = "cover", contentType = "cover") {
-                VaultDashboardHeader(all.size, folders.size, home != null, onOpenSearch, onFav,
+                VaultDashboardHeader(all.size, folders.size, home != null, onOpenSearch,
                     dashboardBackground, { cardAspect = it }) {
                     ExternalFlow.active = true
                     backgroundPicker.launch(arrayOf("image/*"))
@@ -665,7 +665,11 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
             item(key = "filters", contentType = "filters") {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(null to tr("Semua"), MediaType.PHOTO to tr("Foto"), MediaType.VIDEO to tr("Video"), MediaType.COMIC to tr("Komik")).forEach { (type, label) ->
-                        FilterChip(selected = filterName == type?.name, onClick = {
+                        val chosen = filterName == type?.name
+                        FilterChip(selected = chosen, modifier = Modifier.dockGlass(chosen),
+                            border = null, colors = FilterChipDefaults.filterChipColors(
+                                containerColor = Color.Transparent, selectedContainerColor = Color.Transparent,
+                                selectedLabelColor = Accent), onClick = {
                             retainedRows = if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
                                 maxOf(retainedRows, shown.size) else 0
                             filterName = type?.name
@@ -710,14 +714,14 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
         dismissButton = { CancelButton(tr("Batal")) { chooseDest = false } },
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { chooseDest = false; newDialog = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Default.CreateNewFolder, null); Spacer(Modifier.width(8.dp)); Text(tr("Buat folder baru"))
+                }
                 folders.forEach { d ->
                     FolderLine(repo, d, home?.covers?.get(d), home?.counts?.get(d) ?: 0) {
                         chooseDest = false
                         launchPicker(d)
                     }
-                }
-                OutlinedButton(onClick = { chooseDest = false; newDialog = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                    Icon(Icons.Default.CreateNewFolder, null); Spacer(Modifier.width(8.dp)); Text(tr("Buat folder baru"))
                 }
             }
         })
@@ -992,7 +996,7 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
                                     })
                             DropdownMenuItem(text = { Text(tr("Kelola tag")) }, leadingIcon = { Icon(Icons.Default.Label, null) },
                                 onClick = { selMenu = false; editingTags = true })
-                            DropdownMenuItem(text = { Text(tr("Pindahkan ke folder")) }, leadingIcon = { Icon(Icons.Default.DriveFileMove, null) },
+                            DropdownMenuItem(text = { Text(tr("Pindahkan file")) }, leadingIcon = { Icon(Icons.Default.DriveFileMove, null) },
                                 onClick = { selMenu = false; moveDlg = true })
                             if (folder != null) DropdownMenuItem(text = { Text(tr("Salin")) }, leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
                                 onClick = { selMenu = false; onClipboardChange(sel.toList()); sel.clear() })
@@ -1033,10 +1037,18 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
             } else if (folder != null && !selecting && clipboard.isNotEmpty()) BottomAppBar(containerColor = Color0d) {
                 TextButton(onClick = {
                     val pending = clipboard.toList()
-                    scope.launch {
-                        withContext(Dispatchers.IO) { pending.forEach { repo.copy(it, folder) } }
-                        onClipboardChange(emptyList())
+                    val copied = mutableSetOf<VaultFile>()
+                    Ops.start("Menyalin file", onDone = {
+                        onClipboardChange(pending.filterNot { it in copied })
                         onChanged()
+                    }) { report ->
+                        pending.forEachIndexed { i, item ->
+                            kotlinx.coroutines.yield()
+                            report(i.toFloat() / pending.size, "${i + 1} dari ${pending.size} · ${item.name}")
+                            if (repo.copy(item, folder)) copied.add(item)
+                            report((i + 1f) / pending.size, "${i + 1} dari ${pending.size} · ${item.name}")
+                        }
+                        "${copied.size} dari ${pending.size} file disalin."
                     }
                 }, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.ContentPaste, null)
