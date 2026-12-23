@@ -98,7 +98,7 @@ fun LockScreen(pm: PinManager, onUnlocked: () -> Unit) {
         val p = BiometricPrompt(a, ContextCompat.getMainExecutor(a), object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) = onUnlocked()
         })
-        p.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Buka Dhika App").setNegativeButtonText("Gunakan PIN").build())
+        p.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Buka Astra Vault").setNegativeButtonText("Gunakan PIN").build())
     }
     LaunchedEffect(Unit) { if (!setup && pm.biometric && canBio) bio() }
 
@@ -147,7 +147,7 @@ fun LockScreen(pm: PinManager, onUnlocked: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Image(painterResource(R.drawable.vault_mark), "Dhika Vault", Modifier.size(54.dp))
+                    Image(painterResource(R.drawable.vault_mark), "Astra Vault", Modifier.size(54.dp))
                     Spacer(Modifier.height(14.dp))
                     androidx.compose.animation.AnimatedContent(
                         targetState = title,
@@ -1264,7 +1264,7 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
             }
             Text(tr("File"), color = Muted, fontWeight = FontWeight.SemiBold)
             SettingCard(tr("Pindahkan file asli"), Icons.Default.DriveFileMove,
-                "Setelah impor berhasil, Dhika meminta penghapusan file asli dari lokasi asal. Nonaktifkan untuk menyimpan kedua salinan.",
+                "Setelah impor berhasil, Astra Vault meminta penghapusan file asli dari lokasi asal. Nonaktifkan untuk menyimpan kedua salinan.",
                 action = { moveOrig = !moveOrig; repo.moveOriginals = moveOrig },
                 trailing = { Switch(moveOrig, { moveOrig = it; repo.moveOriginals = it }) })
             Text(tr("Cadangan"), color = Muted, fontWeight = FontWeight.SemiBold)
