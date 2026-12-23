@@ -2,6 +2,8 @@ package com.example.privatevault
 
 import com.example.privatevault.data.ComicPages
 import com.example.privatevault.ui.CbzPageInfo
+import com.example.privatevault.ui.tr
+import com.example.privatevault.ui.uiLanguage
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.Rule
@@ -52,6 +54,31 @@ class ReaderTest {
             assertEquals(flags == 18, page.animated)
             assertEquals(300, page.width)
             assertEquals(225, page.height)
+        }
+    }
+}
+
+class LanguageSwitchTest {
+    @Test fun changingLanguageRefreshesLabelsAndPreservesUserText() {
+        val original = uiLanguage
+        val file = "Pantai 100% (2).webp"
+        try {
+            for ((language, expected) in mapOf(
+                "en" to "Save page", "es" to "Guardar página", "de" to "Seite speichern",
+                "zh" to "保存页面", "ja" to "ページを保存", "id" to "Simpan halaman"
+            )) {
+                uiLanguage = language
+                assertEquals(expected, tr("Simpan halaman"))
+                for (key in listOf("Atur latar kartu", "PIN salah, coba lagi", "Pilih folder",
+                    "File backup rusak", "Mengirim", "Unduh APK", "Memulihkan file")) {
+                    assertEquals("$language · $key", language == "id", key == tr(key))
+                }
+                val query = tr("Tidak ada file yang cocok dengan “%s”. Coba kata lain atau ubah filter jenis.")
+                assertTrue(query.format(file).contains(file))
+                assertTrue(tr("Hapus %d folder?").format(17).contains("17"))
+            }
+        } finally {
+            uiLanguage = original
         }
     }
 }
