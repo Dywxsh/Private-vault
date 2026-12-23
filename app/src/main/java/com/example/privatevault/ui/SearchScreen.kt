@@ -39,7 +39,6 @@ import com.example.privatevault.data.VaultFile
 import com.example.privatevault.data.VaultRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Seluruh keadaan pencarian disimpan di MainActivity agar tetap ada saat berpindah ke viewer. */
@@ -128,7 +127,6 @@ fun SearchScreen(
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    val scope = rememberCoroutineScope()
     val exportFiles = rememberExportUi(repo, onChanged)
 
     val all by produceState(state.cachedAll, version) {
@@ -341,9 +339,10 @@ fun SearchScreen(
         confirmButton = {
             ConfirmButton(tr("Pindahkan"), destructive = true) {
                 confirmDelete = false
-                val chosen = sel.toList()
-                sel.clear()
-                scope.launch { withContext(Dispatchers.IO) { chosen.forEach { repo.delete(it) } }; onChanged() }
+                if (Ops.running) Ops.showProgress() else {
+                    trashFiles(repo, sel.toList(), onChanged)
+                    sel.clear()
+                }
             }
         },
         dismissButton = { CancelButton(tr("Batal")) { confirmDelete = false } }
