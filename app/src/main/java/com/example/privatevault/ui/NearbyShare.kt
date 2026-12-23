@@ -87,7 +87,7 @@ private class Session(val mine: String) {
     val chosen = CompletableDeferred<List<VaultFile>>()
     val consent = CompletableDeferred<Boolean>()
     val save = CompletableDeferred<Boolean>()
-    var status by mutableStateOf("Menyambungkan…")
+    var status by mutableStateOf(tr("Menyambungkan…"))
     var picking by mutableStateOf(false)
     var preview by mutableStateOf("")
     var ready by mutableStateOf(false)
@@ -104,11 +104,11 @@ private class Session(val mine: String) {
             output.writeUTF(mine)
             output.flush()
             check(input.readUTF() == peer.id)
-            status = "Kirim ke @${peer.id}"
+            status = tr("Kirim ke @%s").format(peer.id)
             picking = true
             val files = chosen.await()
             picking = false
-            status = "Menunggu persetujuan @${peer.id}…"
+            status = tr("Menunggu persetujuan @%s…").format(peer.id)
             val sizes = files.map { it.file.length() }
             val total = sizes.sum()
             require(files.size in 1..50 && total in 1..LIMIT)
@@ -122,7 +122,7 @@ private class Session(val mine: String) {
             val buf = ByteArray(32768)
             var sent = 0L
             files.forEachIndexed { i, item ->
-                status = "Mengirim ${i+1}/${files.size} · ${item.name}"
+                status = "${tr("Mengirim")} ${i+1}/${files.size} · ${item.name}"
                 repo.shareInput(item).use { stream ->
                     while (true) {
                         currentCoroutineContext().ensureActive()
@@ -137,15 +137,15 @@ private class Session(val mine: String) {
                 output.writeInt(0)
             }
             output.flush()
-            status = "Menunggu konfirmasi penerima…"
+            status = tr("Menunggu konfirmasi penerima…")
             check(input.readBoolean())
             progress = 100
-            status = "Semua file diterima @${peer.id}."
+            status = tr("Semua file diterima @%s.").format(peer.id)
         }
     }
 
     suspend fun receive(repo: VaultRepository, adapter: BluetoothAdapter, changed: () -> Unit) {
-        status = "Menunggu pengirim · 120 detik"
+        status = tr("Menunggu pengirim · 120 detik")
         channel.listen(adapter, mine).use { socket ->
             val input = DataInputStream(BufferedInputStream(socket.inputStream))
             val output = DataOutputStream(socket.outputStream)
@@ -154,7 +154,7 @@ private class Session(val mine: String) {
             require(validId.matches(sender))
             output.writeUTF(mine)
             output.flush()
-            status = "@$sender sedang memilih file…"
+            status = tr("@%s sedang memilih file…").format(sender)
             val count = input.readInt()
             require(count in 1..50)
             val files = List(count) {
@@ -165,20 +165,20 @@ private class Session(val mine: String) {
             }
             val total = files.sumOf { it.second }
             require(total <= LIMIT)
-            status = "Terima dari @$sender?\n${socket.remoteDevice.address} · ${(total+1023)/1024} KiB"
+            status = "${tr("Terima dari @%s?").format(sender)}\n${socket.remoteDevice.address} · ${(total+1023)/1024} KiB"
             preview = files.joinToString("\n") { it.first }
             val accepted = consent.await()
             preview = ""
             output.writeBoolean(accepted)
             output.flush()
-            if (!accepted) { status = "Permintaan ditolak."; return }
+            if (!accepted) { status = tr("Permintaan ditolak."); return }
             val stage = repo.stageIncoming()
             try {
                 require(stage.usableSpace > total + 10485760L)
                 val buf = ByteArray(32768)
                 var received = 0L
                 files.forEachIndexed { i, (name, bound) ->
-                    status = "Menerima ${i+1}/$count · $name"
+                    status = "${tr("Menerima")} ${i+1}/$count · $name"
                     var size = 0L
                     repo.incomingOutput(stage, name).use { dest ->
                         while (true) {
@@ -198,15 +198,15 @@ private class Session(val mine: String) {
                 output.writeBoolean(true)
                 output.flush()
                 progress = 100
-                status = "$count file diterima. Simpan ke folder baru di brankas?"
+                status = tr("%d file diterima. Simpan ke folder baru di brankas?").format(count)
                 ready = true
                 if (save.await()) {
                     currentCoroutineContext().ensureActive()
                     check(stage.listFiles()?.size == count)
                     val folder = repo.acceptIncoming(stage)
                     withContext(NonCancellable + Dispatchers.Main) { changed() }
-                    status = "Tersimpan di $folder"
-                } else status = "Salinan sementara dibuang."
+                    status = tr("Tersimpan di %s").format(folder)
+                } else status = tr("Salinan sementara dibuang.")
             } finally {
                 ready = false
                 stage.deleteRecursively()
@@ -251,7 +251,7 @@ private fun Radar(adapter: BluetoothAdapter, select: (Peer) -> Unit) {
         peers.clear()
         scanning = true
         try {
-            note = "Mencari penerima di sekitar…"
+            note = tr("Mencari penerima di sekitar…")
             found.addAll(adapter.bondedDevices)
             if (adapter.isDiscovering) { adapter.cancelDiscovery(); delay(500) }
             val started = adapter.startDiscovery()
@@ -263,14 +263,14 @@ private fun Radar(adapter: BluetoothAdapter, select: (Peer) -> Unit) {
                 }
                 adapter.cancelDiscovery()
             }
-            note = "Mencocokkan ID Astra Vault…"
+            note = tr("Mencocokkan ID Astra Vault…")
             for (device in found.toList().take(32)) {
                 if (device.fetchUuidsWithSdp()) delay(550)
             }
             delay(5500)
-            note = if (peers.isEmpty()) "Belum ditemukan. Pastikan penerima membuka Terima dan mengizinkan perangkat terlihat. Di Android lama, aktifkan Lokasi." else "Ketuk ID yang sesuai dan cocokkan alamat perangkat."
+            note = if (peers.isEmpty()) tr("Belum ditemukan. Pastikan penerima membuka Terima dan mengizinkan perangkat terlihat. Di Android lama, aktifkan Lokasi.") else tr("Ketuk ID yang sesuai dan cocokkan alamat perangkat.")
         } catch (e: SecurityException) {
-            note = "Periksa izin perangkat sekitar."
+            note = tr("Periksa izin perangkat sekitar.")
         } finally { scanning = false }
     }
     val ink = Accent
@@ -292,7 +292,7 @@ private fun Radar(adapter: BluetoothAdapter, select: (Peer) -> Unit) {
     peers.values.toList().forEach { peer ->
         OutlinedButton({ select(peer) }, Modifier.fillMaxWidth()) { Text("@${peer.id} · ${peer.device.address}") }
     }
-    if (!scanning) TextButton({ round++ }) { Text("Cari lagi") }
+    if (!scanning) TextButton({ round++ }) { Text(tr("Cari lagi")) }
 }
 
 @Composable
@@ -304,9 +304,9 @@ private fun Selection(repo: VaultRepository, session: Session? = null, share: (L
     val bytes = chosen.sumOf { it.file.length() }
     val list = files
     if (list == null) CircularProgressIndicator()
-    else if (list.isEmpty()) Text("Belum ada file di brankas.")
+    else if (list.isEmpty()) Text(tr("Belum ada file di brankas."))
     else {
-        Text("Pilih maksimal 50 file · 512 MiB. Penerima mendapatkan salinan yang bisa dibuka.")
+        Text(tr("Pilih maksimal 50 file · 512 MiB. Penerima mendapatkan salinan yang bisa dibuka."))
         LazyColumn(Modifier.fillMaxWidth().height(240.dp)) {
             items(list, key = { it.file.absolutePath }) { item ->
                 val marked = item in chosen
@@ -319,11 +319,11 @@ private fun Selection(repo: VaultRepository, session: Session? = null, share: (L
                 }
             }
         }
-        if (bytes > LIMIT) Text("Ukuran pilihan melebihi 512 MiB.")
+        if (bytes > LIMIT) Text(tr("Ukuran pilihan melebihi 512 MiB."))
         Button({
             if (session == null) share(chosen.toList()) else session.chosen.complete(chosen.toList())
         }, enabled = bytes in 1..LIMIT && session?.chosen?.isCompleted != true) {
-            Text("Kirim ${chosen.size} file")
+            Text(tr("Kirim %d file").format(chosen.size))
         }
     }
 }
@@ -381,7 +381,7 @@ internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit, rest
     val ctx = LocalContext.current
     val adapter = remember { ctx.getSystemService(BluetoothManager::class.java)?.adapter }
     if (adapter == null) {
-        VaultDialog(onDismissRequest = { mode = null }, title = { Text("Bluetooth tidak tersedia") },
+        VaultDialog(onDismissRequest = { mode = null }, title = { Text(tr("Bluetooth tidak tersedia")) },
             confirmButton = { TextButton({ mode = null }) { Text(tr("Tutup")) } })
         return
     }
@@ -414,10 +414,10 @@ internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit, rest
                     else { adapter.cancelDiscovery(); active.send(repo, peer) }
                 }
             } catch (e: CancellationException) {
-                active.status = "Sesi dihentikan."
+                active.status = tr("Sesi dihentikan.")
                 throw e
             } catch (e: Exception) {
-                active.status = "Transfer ditolak, terputus, atau waktu habis. Periksa Bluetooth dan ruang kosong, lalu coba lagi."
+                active.status = tr("Transfer ditolak, terputus, atau waktu habis. Periksa Bluetooth dan ruang kosong, lalu coba lagi.")
             } finally {
                 timer.cancel()
                 active.channel.stop()
@@ -429,14 +429,14 @@ internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit, rest
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         allowed = granted()
         enabled = allowed && adapter.isEnabled
-        if (!allowed) error = "Berikan izin Bluetooth di setelan aplikasi untuk melanjutkan."
+        if (!allowed) error = tr("Berikan izin Bluetooth di setelan aplikasi untuk melanjutkan.")
     }
     val enable = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         enabled = granted() && adapter.isEnabled
     }
     val visible = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode > 0 && granted() && adapter.isEnabled) start(null)
-        else error = "Izinkan perangkat terlihat untuk menerima."
+        else error = tr("Izinkan perangkat terlihat untuk menerima.")
     }
     LaunchedEffect(Unit) {
         while (true) {
@@ -464,22 +464,22 @@ internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit, rest
                 val active = session
                 if (active == null) {
                     val valid = validId.matches(id) && draft == id
-                    PairingStep(1, if (valid) "@$id" else "Buat ID perangkat", valid)
+                    PairingStep(1, if (valid) "@$id" else tr("Buat ID perangkat"), valid)
                     OutlinedTextField(draft, { draft = it.take(12); error = "" }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(16.dp),
-                        label = { Text("ID · 2–12 huruf, angka, _ atau -") })
+                        label = { Text(tr("ID · 2–12 huruf, angka, _ atau -")) })
                     if (!valid) Button({ id = draft; prefs.edit().putString("id", id).apply() },
-                        enabled = validId.matches(draft)) { Text("Simpan ID") }
-                    PairingStep(2, "Akses perangkat sekitar", allowed)
-                    if (!allowed) Button({ error = ""; permission.launch(permissions) }, enabled = valid) { Text("Beri izin") }
-                    PairingStep(3, if (enabled) "Bluetooth aktif" else "Aktifkan Bluetooth", enabled)
+                        enabled = validId.matches(draft)) { Text(tr("Simpan ID")) }
+                    PairingStep(2, tr("Akses perangkat sekitar"), allowed)
+                    if (!allowed) Button({ error = ""; permission.launch(permissions) }, enabled = valid) { Text(tr("Beri izin")) }
+                    PairingStep(3, if (enabled) tr("Bluetooth aktif") else tr("Aktifkan Bluetooth"), enabled)
                     if (allowed && !enabled) Button({ enable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) },
-                        enabled = valid) { Text("Nyalakan Bluetooth") }
+                        enabled = valid) { Text(tr("Nyalakan Bluetooth")) }
                     if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
                     if (enabled && valid) {
-                        Text("ID bisa sama. Cocokkan perangkat dan kode pemasangan Android di kedua ponsel.")
+                        Text(tr("ID bisa sama. Cocokkan perangkat dan kode pemasangan Android di kedua ponsel."))
                         if (receive) {
                             Button({ error = ""; visible.launch(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
-                                .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120)) }) { Text("Terlihat selama 2 menit") }
+                                .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120)) }) { Text(tr("Terlihat selama 2 menit")) }
                         } else Radar(adapter) { start(it) }
                     }
                 } else {
@@ -494,12 +494,12 @@ internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit, rest
                             active.picking -> Selection(repo, active)
                             active.preview.isNotEmpty() -> {
                                 Text(active.preview)
-                                Button({ active.consent.complete(true) }) { Text("Terima file") }
-                                OutlinedButton({ active.consent.complete(false) }) { Text("Tolak") }
+                                Button({ active.consent.complete(true) }) { Text(tr("Terima file")) }
+                                OutlinedButton({ active.consent.complete(false) }) { Text(tr("Tolak")) }
                             }
                             active.ready -> {
                                 LinearProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxWidth())
-                                Button({ active.save.complete(true) }) { Text("Simpan ke brankas") }
+                                Button({ active.save.complete(true) }) { Text(tr("Simpan ke brankas")) }
                             }
                             active.progress > 0 -> {
                                 LinearProgressIndicator(progress = { active.progress / 100f }, modifier = Modifier.fillMaxWidth())
@@ -510,7 +510,7 @@ internal fun NearbySharePanel(repo: VaultRepository, onChanged: () -> Unit, rest
                     }
                 }
                 TextButton({ mode = null }) {
-                    Text(if (active?.ready == true) "Buang salinan sementara" else if (active?.finished == false) "Batalkan" else "Tutup")
+                    Text(if (active?.ready == true) tr("Buang salinan sementara") else if (active?.finished == false) tr("Batalkan") else tr("Tutup"))
                 }
             }
         }
@@ -550,7 +550,7 @@ private fun QuickTransfer(repo: VaultRepository, restore: () -> Unit) {
             Selection(repo) { files -> choosing = false; pending = files }
         } }, confirmButton = { CancelButton(tr("Batal")) { choosing = false } })
     pending?.let { files ->
-        PasswordDialog("Lindungi paket", "Gunakan password khusus dan beri tahu penerima secara terpisah. Paket menyertakan nama folder asal.", true) { password ->
+        PasswordDialog(tr("Lindungi paket"), tr("Gunakan password khusus dan beri tahu penerima secara terpisah. Paket menyertakan nama folder asal."), true) { password ->
             pending = null
             if (password != null) {
                 preparing = true
@@ -572,13 +572,13 @@ private fun QuickTransfer(repo: VaultRepository, restore: () -> Unit) {
                             putExtra(Intent.EXTRA_STREAM, uri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                        ctx.startActivity(Intent.createChooser(intent, "Pilih Quick Share"))
+                        ctx.startActivity(Intent.createChooser(intent, tr("Pilih Quick Share")))
                     } catch (e: CancellationException) {
                         out.delete()
                         throw e
                     } catch (_: Exception) {
                         out.delete()
-                        android.widget.Toast.makeText(ctx, "Tidak dapat berbagi paket", android.widget.Toast.LENGTH_LONG).show()
+                        android.widget.Toast.makeText(ctx, tr("Tidak dapat berbagi paket"), android.widget.Toast.LENGTH_LONG).show()
                     } finally { preparing = false }
                 }
             }
