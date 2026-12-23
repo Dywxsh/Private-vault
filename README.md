@@ -1,6 +1,6 @@
 <div align="center">
   <img src="branding/dhika.svg" width="88" height="88" alt="">
-  <h1>Dhika App</h1>
+  <h1>Astra Vault</h1>
   <p>Brankas pribadi untuk foto, video, dan komik CBZ di Android.</p>
   <p>
     <a href="https://github.com/Dywxsh/Private-vault/releases/latest"><img src="https://img.shields.io/github/v/release/Dywxsh/Private-vault?label=Rilis&amp;color=65F4C4&amp;style=flat-square&amp;labelColor=102538" alt="Rilis stabil terbaru"></a>
@@ -8,19 +8,19 @@
     <img src="https://img.shields.io/badge/Enkripsi-AES--256-65F4C4?style=flat-square&amp;labelColor=102538" alt="Enkripsi AES-256">
   </p>
   <a href="https://github.com/Dywxsh/Private-vault/releases/latest"><img src="https://img.shields.io/badge/Unduh_APK_Terbaru-65F4C4?style=for-the-badge&amp;logo=android&amp;logoColor=091522" alt="Unduh APK terbaru"></a>
-  <p><a href="https://dhikaapp.spiffychili128.chatgpt.site/">Situs resmi</a> · <a href="#panduan-menu">Panduan</a> · <a href="#pemasangan-dan-pembaruan">Instalasi</a> · <a href="#dukungan">Dukungan</a></p>
+  <p><a href="https://astravault.spiffychili128.chatgpt.site/">Situs resmi</a> · <a href="#panduan-menu">Panduan</a> · <a href="#pemasangan-dan-pembaruan">Instalasi</a> · <a href="#dukungan">Dukungan</a></p>
 </div>
 
 ## Tentang proyek
 
-Dikembangkan oleh **Dywxsh**, Dhika App menyimpan media terenkripsi di perangkatmu. Kamu bisa mengatur koleksi dengan folder dan tag, membuka brankas dengan PIN atau biometrik, dan membaca komik tanpa akun GitHub.
+Dikembangkan oleh **Dywxsh**, Astra Vault menyimpan media terenkripsi di perangkatmu. Kamu bisa mengatur koleksi dengan folder dan tag, membuka brankas dengan PIN atau biometrik, dan membaca komik tanpa akun GitHub.
 
 [Folder](#mengatur-koleksi) · [Komik](#membaca-komik) · [Berbagi](#berbagi-file) · [Cadangan](#cadangan-dan-pemulihan) · [Pengembangan](#pengembangan)
 
 | Kebutuhan | Langkah singkat |
 | --- | --- |
 | Mulai menyimpan | Pilih bahasa, buat PIN, lalu buat folder di Beranda. Impor beberapa file dan periksa hasilnya sebelum menghapus salinan asli. |
-| Melihat tanpa impor | Buka gambar atau CBZ dari pengelola file melalui **Buka dengan → Dhika App**. |
+| Melihat tanpa impor | Buka gambar atau CBZ dari pengelola file melalui **Buka dengan → Astra Vault**. |
 | Pindah perangkat | Buat backup penuh, salin ke lokasi terpisah, lalu uji pemulihan di perangkat tujuan. |
 
 ## Panduan menu
@@ -49,14 +49,14 @@ Di **Pengaturan**, tombol **ⓘ** berada di atas sisi kanan kartu **Buat Backup*
 
 ### Membaca komik
 
-CBZ adalah arsip ZIP berisi halaman gambar. Dhika mengurutkan nomor halaman secara alami, sehingga halaman 2 muncul sebelum 10. Pembaca menyiapkan halaman terdekat saat kamu berhenti menggulir. Sampul menggunakan satu bingkai agar daftar koleksi tidak memutar banyak animasi.
+CBZ adalah arsip ZIP berisi halaman gambar. Astra Vault mengurutkan nomor halaman secara alami, sehingga halaman 2 muncul sebelum 10. Pembaca menyiapkan halaman terdekat saat kamu berhenti menggulir. Sampul menggunakan satu bingkai agar daftar koleksi tidak memutar banyak animasi.
 
 Untuk menyimpan halaman, ketuk tombol unduh dan pilih **Halaman saat ini** atau **Semua halaman**. Contohnya, halaman ketiga `Senja.cbz` dengan format WebP akan tersimpan sebagai `Senja-0003.webp`. Pilih lokasi yang hanya dapat diakses orang yang kamu izinkan.
 
 ### Membuka dan mengeluarkan file
 
-- **Pratinjau dari luar** — Pilih **Buka dengan** atau **Bagikan → Dhika App** untuk melihat JPG, JPEG, PNG, WebP, GIF, atau CBZ. Pratinjau tidak meminta PIN dan hanya menampilkan file yang dibagikan. Tangkapan dan rekaman layar diizinkan di sini.
-- **Ekspor dari brankas** — Pilih **Keluarkan file → Salin** untuk mempertahankan file di brankas. Pilih **Pindahkan** untuk menghapus file dari brankas setelah ekspor berhasil. Hasil ekspor di `Downloads/Dhika App` dan halaman CBZ yang disimpan bisa dibuka di luar brankas.
+- **Pratinjau dari luar** — Pilih **Buka dengan** atau **Bagikan → Astra Vault** untuk melihat JPG, JPEG, PNG, WebP, GIF, atau CBZ. Pratinjau tidak meminta PIN dan hanya menampilkan file yang dibagikan. Tangkapan dan rekaman layar diizinkan di sini.
+- **Ekspor dari brankas** — Pilih **Keluarkan file → Salin** untuk mempertahankan file di brankas. Pilih **Pindahkan** untuk menghapus file dari brankas setelah ekspor berhasil. Hasil ekspor di `Downloads/Astra Vault` dan halaman CBZ yang disimpan bisa dibuka di luar brankas.
 
 Ketuk **Sembunyikan** selama impor, ekspor, atau penyimpanan halaman CBZ untuk berpindah menu. Ketuk indikator progres untuk membuka kembali rinciannya. Biarkan aplikasi tetap berjalan sampai selesai.
 
@@ -79,7 +79,7 @@ Panduan ini mengikuti kode di branch yang sedang dibaca. Lihat [catatan rilis](h
 
 **Sudah terpasang?** Buka **Pengaturan → Periksa Pembaruan**. Jika tersedia, baca catatan rilis dan pilih **Unduh APK**. Aplikasi menampilkan ukuran dan persentase saat ukuran unduhan diketahui, lalu memeriksa SHA-256 dan sertifikat. Ketuk **Instal sekarang** dan ikuti konfirmasi Android. Unduhan rilis publik tidak memerlukan akun GitHub. Instalasi dari Google Play memakai jalur pembaruan Play.
 
-**Instalasi awal atau pembaruan manual** — Jika tombol unduh belum tersedia di versimu, gunakan [situs resmi](https://dhikaapp.spiffychili128.chatgpt.site/#instalasi) atau ikuti langkah berikut.
+**Instalasi awal atau pembaruan manual** — Jika tombol unduh belum tersedia di versimu, gunakan [situs resmi](https://astravault.spiffychili128.chatgpt.site/#instalasi) atau ikuti langkah berikut.
 
 1. Buka [rilis stabil terbaru](https://github.com/Dywxsh/Private-vault/releases/latest). Di bagian **Assets**, unduh file `.apk` dan pasangannya yang berakhiran `.apk.sha256`.
 2. [Periksa APK](#verifikasi-apk), buka berkasnya, lalu ikuti petunjuk Android dan Play Protect.
@@ -132,7 +132,7 @@ Kotlin dan Jetpack Compose membentuk antarmuka Android. Media3 menangani video, 
 <summary><strong>Untuk pengembang · Build dan rilis</strong></summary>
 
 - Gunakan JDK 17, Android SDK 35 dan Gradle 8.9. Jalankan `gradle :app:testDebugUnitTest :app:assembleDebug` dari direktori utama proyek.
-- Buka [Actions → Build APK](https://github.com/Dywxsh/Private-vault/actions/workflows/build.yml) untuk melihat hasil build debug. Artefak **DhikaApp-debug-apk** digunakan untuk pengujian.
+- Buka [Actions → Build APK](https://github.com/Dywxsh/Private-vault/actions/workflows/build.yml) untuk melihat hasil build debug. Artefak **AstraVault-debug-apk** digunakan untuk pengujian.
 - Rilis resmi dipicu oleh tag `vMAJOR.MINOR.PATCH` pada commit di riwayat `main`. Versi tag harus cocok dengan `versionName`. Gunakan `versionCode` yang lebih tinggi untuk pembaruan.
 - Workflow memverifikasi tanda tangan dengan `apksigner` dan mencocokkan sertifikat dengan sertifikat acuan. Jika pemilik merotasi kunci, tinjau perubahan fingerprint dan kompatibilitas pembaruan Android sebelum merilis.
 - Jika Play Protect menandai APK rilis dan pengembang menduga hasilnya keliru, gunakan [jalur banding Play Protect](https://support.google.com/googleplay/answer/2812853).
@@ -141,16 +141,16 @@ Kotlin dan Jetpack Compose membentuk antarmuka Android. Media3 menangani video, 
 
 ## Dukungan
 
-Laporkan masalah melalui [Issues](https://github.com/Dywxsh/Private-vault/issues) dengan versi aplikasi, versi Android, langkah untuk mengulang masalah, dan hasil yang terlihat. Jangan lampirkan PIN, kata sandi atau file pribadi. Untuk laporan privat, ikuti [panduan keamanan Dhika App](https://dhikaapp.spiffychili128.chatgpt.site/keamanan.html).
+Laporkan masalah melalui [Issues](https://github.com/Dywxsh/Private-vault/issues) dengan versi aplikasi, versi Android, langkah untuk mengulang masalah, dan hasil yang terlihat. Jangan lampirkan PIN, kata sandi atau file pribadi. Untuk laporan privat, ikuti [panduan keamanan Astra Vault](https://astravault.spiffychili128.chatgpt.site/keamanan.html).
 
-Kode asli menggunakan [Apache License 2.0](LICENSE). Lihat [atribusi pihak ketiga](https://dhikaapp.spiffychili128.chatgpt.site/lisensi.html) untuk dependensi. Jika ingin mendukung pengembangan, kunjungi [SociaBuzz](https://sociabuzz.com/dywxsh).
+Kode asli menggunakan [Apache License 2.0](LICENSE). Lihat [atribusi pihak ketiga](https://astravault.spiffychili128.chatgpt.site/lisensi.html) untuk dependensi. Jika ingin mendukung pengembangan, kunjungi [SociaBuzz](https://sociabuzz.com/dywxsh).
 
 ---
 
 <div align="center">
-  <a href="https://dhikaapp.spiffychili128.chatgpt.site/privasi.html">Privasi</a> ·
-  <a href="https://dhikaapp.spiffychili128.chatgpt.site/ketentuan.html">Ketentuan</a> ·
-  <a href="LICENSE">Apache-2.0</a> · <a href="https://dhikaapp.spiffychili128.chatgpt.site/lisensi.html">Atribusi</a> ·
-  <a href="https://dhikaapp.spiffychili128.chatgpt.site/keamanan.html">Keamanan</a> ·
-  <a href="https://dhikaapp.spiffychili128.chatgpt.site/hubungi.html">Hubungi pengembang</a>
+  <a href="https://astravault.spiffychili128.chatgpt.site/privasi.html">Privasi</a> ·
+  <a href="https://astravault.spiffychili128.chatgpt.site/ketentuan.html">Ketentuan</a> ·
+  <a href="LICENSE">Apache-2.0</a> · <a href="https://astravault.spiffychili128.chatgpt.site/lisensi.html">Atribusi</a> ·
+  <a href="https://astravault.spiffychili128.chatgpt.site/keamanan.html">Keamanan</a> ·
+  <a href="https://astravault.spiffychili128.chatgpt.site/hubungi.html">Hubungi pengembang</a>
 </div>
