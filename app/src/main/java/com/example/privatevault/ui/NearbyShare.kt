@@ -545,7 +545,7 @@ private fun QuickTransfer(repo: VaultRepository, restore: () -> Unit) {
         }) { Text(tr("Pilih file")) } },
         dismissButton = { CancelButton(tr("Tutup")) { receiving = false } })
     if (choosing) VaultDialog(onDismissRequest = { choosing = false },
-        title = { Text("Pilih file") },
+        title = { Text(tr("Pilih file")) },
         text = { Column {
             Selection(repo) { files -> choosing = false; pending = files }
         } }, confirmButton = { CancelButton(tr("Batal")) { choosing = false } })
