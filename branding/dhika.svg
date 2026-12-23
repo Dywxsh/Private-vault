@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="116" viewBox="0 0 360 116" role="img" aria-label="Dhika App">
+  <defs>
+    <linearGradient id="a" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#00FBF3"/><stop offset="1" stop-color="#1E63FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="360" height="116" fill="#0f131e" rx="28"/>
+  <g transform="translate(19 8) scale(.26)">
+    <path fill="url(#a)" fill-rule="evenodd" d="M139 63 C160 24 217 24 238 63 L364 274 C392 323 337 378 290 344 L237 306 Q188 273 141 306 L87 344 C42 376 -13 325 16 274 Z M162 99 Q190 66 217 99 L306 249 C322 282 299 304 265 280 Q189 220 114 280 C81 305 56 283 75 249 Z"/>
+  </g>
+  <text x="131" y="74" font-family="Verdana, sans-serif" font-weight="700" font-size="46" letter-spacing="-2" fill="#f2f8ff">Dhika</text>
+  <text x="277" y="73" font-family="Verdana, sans-serif" font-size="25" font-weight="500" fill="#63e3ff">App</text>
+</svg>
