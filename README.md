@@ -3,11 +3,11 @@
   <h1>Dhika App</h1>
   <p>Brankas pribadi untuk foto, video, dan komik CBZ di Android.</p>
   <p>
-    <a href="https://github.com/ardhikarijal-source/Private-vault/releases/latest"><img src="https://img.shields.io/github/v/release/ardhikarijal-source/Private-vault?label=Rilis&amp;color=65F4C4&amp;style=flat-square&amp;labelColor=102538" alt="Rilis stabil terbaru"></a>
+    <a href="https://github.com/Dywxsh/Private-vault/releases/latest"><img src="https://img.shields.io/github/v/release/Dywxsh/Private-vault?label=Rilis&amp;color=65F4C4&amp;style=flat-square&amp;labelColor=102538" alt="Rilis stabil terbaru"></a>
     <img src="https://img.shields.io/badge/Android-8.0%2B-8CDAFF?style=flat-square&amp;labelColor=102538" alt="Android 8.0 atau lebih baru">
     <img src="https://img.shields.io/badge/Enkripsi-AES--256-65F4C4?style=flat-square&amp;labelColor=102538" alt="Enkripsi AES-256">
   </p>
-  <a href="https://github.com/ardhikarijal-source/Private-vault/releases/latest"><img src="https://img.shields.io/badge/Unduh_APK_Terbaru-65F4C4?style=for-the-badge&amp;logo=android&amp;logoColor=091522" alt="Unduh APK terbaru"></a>
+  <a href="https://github.com/Dywxsh/Private-vault/releases/latest"><img src="https://img.shields.io/badge/Unduh_APK_Terbaru-65F4C4?style=for-the-badge&amp;logo=android&amp;logoColor=091522" alt="Unduh APK terbaru"></a>
   <p><a href="https://dhikaapp.spiffychili128.chatgpt.site/">Situs resmi</a> · <a href="#panduan-menu">Panduan</a> · <a href="#pemasangan-dan-pembaruan">Instalasi</a> · <a href="#dukungan">Dukungan</a></p>
 </div>
 
@@ -75,13 +75,13 @@ Paket Quick Share menyertakan nama folder asal. Pilih maksimal 50 file dengan to
 
 ## Pemasangan dan pembaruan
 
-Panduan ini mengikuti kode di branch yang sedang dibaca. Lihat [catatan rilis](https://github.com/ardhikarijal-source/Private-vault/releases/latest) untuk fitur yang sudah tersedia di APK publik.
+Panduan ini mengikuti kode di branch yang sedang dibaca. Lihat [catatan rilis](https://github.com/Dywxsh/Private-vault/releases/latest) untuk fitur yang sudah tersedia di APK publik.
 
 **Sudah terpasang?** Buka **Pengaturan → Periksa Pembaruan**. Jika tersedia, baca catatan rilis dan pilih **Unduh APK**. Aplikasi menampilkan ukuran dan persentase saat ukuran unduhan diketahui, lalu memeriksa SHA-256 dan sertifikat. Ketuk **Instal sekarang** dan ikuti konfirmasi Android. Unduhan rilis publik tidak memerlukan akun GitHub. Instalasi dari Google Play memakai jalur pembaruan Play.
 
 **Instalasi awal atau pembaruan manual** — Jika tombol unduh belum tersedia di versimu, gunakan [situs resmi](https://dhikaapp.spiffychili128.chatgpt.site/#instalasi) atau ikuti langkah berikut.
 
-1. Buka [rilis stabil terbaru](https://github.com/ardhikarijal-source/Private-vault/releases/latest). Di bagian **Assets**, unduh file `.apk` dan pasangannya yang berakhiran `.apk.sha256`.
+1. Buka [rilis stabil terbaru](https://github.com/Dywxsh/Private-vault/releases/latest). Di bagian **Assets**, unduh file `.apk` dan pasangannya yang berakhiran `.apk.sha256`.
 2. [Periksa APK](#verifikasi-apk), buka berkasnya, lalu ikuti petunjuk Android dan Play Protect.
 3. Saat pertama membuka aplikasi, buat PIN. Untuk memperbarui instalasi lama, gunakan APK dengan nama paket dan sertifikat yang sama.
 
@@ -101,7 +101,7 @@ Panduan ini mengikuti kode di branch yang sedang dibaca. Lihat [catatan rilis](h
 
 ## Verifikasi APK
 
-Buka terminal di folder unduhan. Ganti `NAMA_FILE.apk` dengan nama APK yang kamu unduh. Pastikan kedua file berasal dari [rilis yang sama](https://github.com/ardhikarijal-source/Private-vault/releases/latest).
+Buka terminal di folder unduhan. Ganti `NAMA_FILE.apk` dengan nama APK yang kamu unduh. Pastikan kedua file berasal dari [rilis yang sama](https://github.com/Dywxsh/Private-vault/releases/latest).
 
 ```sh
 apk="NAMA_FILE.apk"
@@ -132,7 +132,7 @@ Kotlin dan Jetpack Compose membentuk antarmuka Android. Media3 menangani video, 
 <summary><strong>Untuk pengembang · Build dan rilis</strong></summary>
 
 - Gunakan JDK 17, Android SDK 35 dan Gradle 8.9. Jalankan `gradle :app:testDebugUnitTest :app:assembleDebug` dari direktori utama proyek.
-- Buka [Actions → Build APK](https://github.com/ardhikarijal-source/Private-vault/actions/workflows/build.yml) untuk melihat hasil build debug. Artefak **DhikaApp-debug-apk** digunakan untuk pengujian.
+- Buka [Actions → Build APK](https://github.com/Dywxsh/Private-vault/actions/workflows/build.yml) untuk melihat hasil build debug. Artefak **DhikaApp-debug-apk** digunakan untuk pengujian.
 - Rilis resmi dipicu oleh tag `vMAJOR.MINOR.PATCH` pada commit di riwayat `main`. Versi tag harus cocok dengan `versionName`. Gunakan `versionCode` yang lebih tinggi untuk pembaruan.
 - Workflow memverifikasi tanda tangan dengan `apksigner` dan mencocokkan sertifikat dengan sertifikat acuan. Jika pemilik merotasi kunci, tinjau perubahan fingerprint dan kompatibilitas pembaruan Android sebelum merilis.
 - Jika Play Protect menandai APK rilis dan pengembang menduga hasilnya keliru, gunakan [jalur banding Play Protect](https://support.google.com/googleplay/answer/2812853).
@@ -141,7 +141,7 @@ Kotlin dan Jetpack Compose membentuk antarmuka Android. Media3 menangani video, 
 
 ## Dukungan
 
-Laporkan masalah melalui [Issues](https://github.com/ardhikarijal-source/Private-vault/issues) dengan versi aplikasi, versi Android, langkah untuk mengulang masalah, dan hasil yang terlihat. Jangan lampirkan PIN, kata sandi atau file pribadi. Untuk laporan privat, ikuti [panduan keamanan Dhika App](https://dhikaapp.spiffychili128.chatgpt.site/keamanan.html).
+Laporkan masalah melalui [Issues](https://github.com/Dywxsh/Private-vault/issues) dengan versi aplikasi, versi Android, langkah untuk mengulang masalah, dan hasil yang terlihat. Jangan lampirkan PIN, kata sandi atau file pribadi. Untuk laporan privat, ikuti [panduan keamanan Dhika App](https://dhikaapp.spiffychili128.chatgpt.site/keamanan.html).
 
 Kode asli menggunakan [Apache License 2.0](LICENSE). Lihat [atribusi pihak ketiga](https://dhikaapp.spiffychili128.chatgpt.site/lisensi.html) untuk dependensi. Jika ingin mendukung pengembangan, kunjungi [SociaBuzz](https://sociabuzz.com/dywxsh).
 
