@@ -46,7 +46,7 @@ internal fun SupportLinks() {
             Text(tr("Bantu pengembangan fitur baru atau bagikan masukanmu."), color = Muted)
             ActionRow(Icons.Default.Favorite, tr("Traktir lewat SociaBuzz")) { visit("https://sociabuzz.com/dywxsh") }
             ActionRow(Icons.Default.Feedback, tr("Saran dan laporan masalah")) { visit("https://github.com/Dywxsh/Private-vault/issues") }
-            ActionRow(Icons.Default.Language, tr("Situs resmi Astra Vault")) { visit("https://astravault.spiffychili128.chatgpt.site/#atas") }
+            ActionRow(Icons.Default.Language, tr("Situs resmi Astra Vault")) { visit("https://astravaultapp.pages.dev/#atas") }
         }
     }, confirmButton = { CancelButton(tr("Tutup")) { open = false } })
 }

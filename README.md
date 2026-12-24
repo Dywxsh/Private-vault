@@ -8,7 +8,7 @@
     <img src="https://img.shields.io/badge/Enkripsi-AES--256-65F4C4?style=flat-square&amp;labelColor=102538" alt="Enkripsi AES-256">
   </p>
   <a href="https://github.com/Dywxsh/Private-vault/releases/latest"><img src="https://img.shields.io/badge/Unduh_APK_Terbaru-65F4C4?style=for-the-badge&amp;logo=android&amp;logoColor=091522" alt="Unduh APK terbaru"></a>
-  <p><a href="https://astravault.spiffychili128.chatgpt.site/">Situs resmi</a> · <a href="#panduan-menu">Panduan</a> · <a href="#pemasangan-dan-pembaruan">Instalasi</a> · <a href="#dukungan">Dukungan</a></p>
+  <p><a href="https://astravaultapp.pages.dev/">Situs resmi</a> · <a href="#panduan-menu">Panduan</a> · <a href="#pemasangan-dan-pembaruan">Instalasi</a> · <a href="#dukungan">Dukungan</a></p>
 </div>
 
 ## Tentang proyek
@@ -89,7 +89,7 @@ Panduan ini mengikuti kode di branch yang sedang dibaca. Lihat [catatan rilis](h
 
 **Sudah terpasang?** Buka **Pengaturan → Periksa Pembaruan**. Jika tersedia, baca catatan rilis dan pilih **Unduh APK**. Aplikasi menampilkan ukuran dan persentase saat ukuran unduhan diketahui, lalu memeriksa SHA-256 dan sertifikat. Ketuk **Instal sekarang** dan ikuti konfirmasi Android. Unduhan rilis publik tidak memerlukan akun GitHub. Instalasi dari Google Play memakai jalur pembaruan Play.
 
-**Instalasi awal atau pembaruan manual** — Jika tombol unduh belum tersedia di versimu, gunakan [situs resmi](https://astravault.spiffychili128.chatgpt.site/#instalasi) atau ikuti langkah berikut.
+**Instalasi awal atau pembaruan manual** — Jika tombol unduh belum tersedia di versimu, gunakan [situs resmi](https://astravaultapp.pages.dev/#instalasi) atau ikuti langkah berikut.
 
 1. Buka [rilis stabil terbaru](https://github.com/Dywxsh/Private-vault/releases/latest). Di bagian **Assets**, unduh file `.apk` dan pasangannya yang berakhiran `.apk.sha256`.
 2. [Periksa APK](#verifikasi-apk), buka berkasnya, lalu ikuti petunjuk Android dan Play Protect.
@@ -151,16 +151,16 @@ Kotlin dan Jetpack Compose membentuk antarmuka Android. Media3 menangani video, 
 
 ## Dukungan
 
-Laporkan masalah melalui [Issues](https://github.com/Dywxsh/Private-vault/issues) dengan versi aplikasi, versi Android, langkah untuk mengulang masalah, dan hasil yang terlihat. Jangan lampirkan PIN, kata sandi atau file pribadi. Untuk laporan privat, ikuti [panduan keamanan Astra Vault](https://astravault.spiffychili128.chatgpt.site/keamanan.html).
+Laporkan masalah melalui [Issues](https://github.com/Dywxsh/Private-vault/issues) dengan versi aplikasi, versi Android, langkah untuk mengulang masalah, dan hasil yang terlihat. Jangan lampirkan PIN, kata sandi atau file pribadi. Untuk laporan privat, ikuti [panduan keamanan Astra Vault](https://astravaultapp.pages.dev/keamanan).
 
-Kode asli menggunakan [Apache License 2.0](LICENSE). Lihat [atribusi pihak ketiga](https://astravault.spiffychili128.chatgpt.site/lisensi.html) untuk dependensi. Pembaca CBR memakai [libarchive-android 1.1.6](https://github.com/zhanghai/libarchive-android) dengan binding Apache-2.0 dan [libarchive](https://github.com/libarchive/libarchive/blob/master/COPYING). Jika ingin mendukung pengembangan, kunjungi [SociaBuzz](https://sociabuzz.com/dywxsh).
+Kode asli menggunakan [Apache License 2.0](LICENSE). Lihat [atribusi pihak ketiga](https://astravaultapp.pages.dev/lisensi) untuk dependensi. Pembaca CBR memakai [libarchive-android 1.1.6](https://github.com/zhanghai/libarchive-android) dengan binding Apache-2.0 dan [libarchive](https://github.com/libarchive/libarchive/blob/master/COPYING). Jika ingin mendukung pengembangan, kunjungi [SociaBuzz](https://sociabuzz.com/dywxsh).
 
 ---
 
 <div align="center">
-  <a href="https://astravault.spiffychili128.chatgpt.site/privasi.html">Privasi</a> ·
-  <a href="https://astravault.spiffychili128.chatgpt.site/ketentuan.html">Ketentuan</a> ·
-  <a href="LICENSE">Apache-2.0</a> · <a href="https://astravault.spiffychili128.chatgpt.site/lisensi.html">Atribusi</a> ·
-  <a href="https://astravault.spiffychili128.chatgpt.site/keamanan.html">Keamanan</a> ·
-  <a href="https://astravault.spiffychili128.chatgpt.site/hubungi.html">Hubungi pengembang</a>
+  <a href="https://astravaultapp.pages.dev/privasi">Privasi</a> ·
+  <a href="https://astravaultapp.pages.dev/ketentuan">Ketentuan</a> ·
+  <a href="LICENSE">Apache-2.0</a> · <a href="https://astravaultapp.pages.dev/lisensi">Atribusi</a> ·
+  <a href="https://astravaultapp.pages.dev/keamanan">Keamanan</a> ·
+  <a href="https://astravaultapp.pages.dev/hubungi">Hubungi pengembang</a>
 </div>

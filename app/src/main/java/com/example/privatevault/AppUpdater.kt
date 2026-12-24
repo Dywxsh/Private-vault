@@ -130,7 +130,7 @@ fun UpdatePrompt(ctx: Context, release: AppUpdate?, close: () -> Unit) {
                 } else if (busy) CircularProgressIndicator()
                 if (verified != null) Text(tr("SHA-256 dan tanda tangan terverifikasi."))
                 if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://astravault.spiffychili128.chatgpt.site/#instalasi"))) }) { Text(tr("Situs Astra Vault")) }
+                TextButton(onClick = { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://astravaultapp.pages.dev/#instalasi"))) }) { Text(tr("Situs Astra Vault")) }
             }
         }, dismissButton = { TextButton(onClick = close) { Text(if (busy) tr("Batalkan") else tr("Tutup")) } },
         confirmButton = {

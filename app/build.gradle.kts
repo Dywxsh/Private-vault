@@ -10,7 +10,7 @@ android {
     buildToolsVersion = "35.0.0"
     defaultConfig {
         applicationId = "com.dhika.app"
-        minSdk = 26; targetSdk = 35; versionCode = 23; versionName = "1.5.1"
+        minSdk = 26; targetSdk = 35; versionCode = 24; versionName = "1.5.2"
     }
     signingConfigs {
         create("release") {
