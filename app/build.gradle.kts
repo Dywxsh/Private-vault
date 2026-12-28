@@ -21,7 +21,7 @@ android {
         }
     }
     buildTypes {
-        debug { applicationIdSuffix = ".beta"; versionNameSuffix = "-beta" }
+        debug { applicationIdSuffix = ".beta2"; versionNameSuffix = "-beta2" }
         release {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
@@ -103,7 +103,7 @@ val prepareBetaBranding = tasks.register("prepareBetaBranding") {
         }
         resource("values/beta.xml", """
             <resources>
-                <string name="app_name">Astra Vault Beta</string>
+                <string name="app_name">Astra Vault Beta 2</string>
                 <color name="beta_ink">#1B1039</color>
             </resources>
         """)
