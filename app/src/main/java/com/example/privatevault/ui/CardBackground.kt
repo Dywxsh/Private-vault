@@ -16,6 +16,11 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
+import androidx.lifecycle.lifecycleScope
+import android.media.MediaMetadataRetriever
+import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -41,7 +46,7 @@ import coil.request.ImageRequest
 
 internal data class CardBackground(
     val uri: String, val zoom: Float = 1f, val x: Float = .5f, val y: Float = .5f,
-    val bitmap: Bitmap? = null
+    val bitmap: Bitmap? = null, val frames: List<ByteArray> = emptyList()
 )
 
 private fun photoRequest(ctx: Context, uri: String) = ImageRequest.Builder(ctx)
@@ -62,6 +67,19 @@ internal object CardStore {
     private fun read(ctx: Context, file: File): CardBackground =
         DataInputStream(encrypted(ctx, file).openFileInput().buffered()).use { input ->
             val crop = CardBackground(input.readUTF(), input.readFloat(), input.readFloat(), input.readFloat())
+            if (crop.uri == "astra-loop-v1") {
+                val count = input.readInt()
+                require(count in 1..96)
+                var budget = 24_000_000
+                val frames = List(count) {
+                    val length = input.readInt()
+                    require(length in 1..budget)
+                    budget -= length
+                    ByteArray(length).also { input.readFully(it) }
+                }
+                val poster = frames.first()
+                return@use crop.copy(frames = frames, bitmap = requireNotNull(BitmapFactory.decodeByteArray(poster, 0, poster.size)))
+            }
             val bytes = input.readBytes()
             crop.copy(bitmap = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size)))
         }
@@ -79,7 +97,11 @@ internal object CardStore {
                 out.writeFloat(crop.zoom)
                 out.writeFloat(crop.x)
                 out.writeFloat(crop.y)
-                check(photo.compress(Bitmap.CompressFormat.PNG, 100, out))
+                if (crop.frames.isEmpty()) check(photo.compress(Bitmap.CompressFormat.PNG, 100, out))
+                else {
+                    out.writeInt(crop.frames.size)
+                    crop.frames.forEach { bytes -> out.writeInt(bytes.size); out.write(bytes) }
+                }
             }
             android.system.Os.rename(pending.path, dest.path)
         } finally { pending.delete() }
@@ -122,7 +144,32 @@ private fun Size.cover(frame: Size, zoom: Float): Size {
 
 @Composable
 internal fun CardPhoto(crop: CardBackground, modifier: Modifier, preview: Painter? = null) {
-    val painter = preview ?: remember(crop.bitmap) { crop.bitmap?.let { BitmapPainter(it.asImageBitmap()) } } ?: return
+    var image by remember(crop.frames, crop.bitmap) { mutableStateOf(crop.bitmap) }
+    if (crop.frames.isNotEmpty()) {
+        val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+        DisposableEffect(owner, crop.frames) {
+            var job: kotlinx.coroutines.Job? = null
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                    job?.cancel()
+                    job = owner.lifecycleScope.launch {
+                        val start = android.os.SystemClock.uptimeMillis()
+                        while (isActive) {
+                            val tick = (android.os.SystemClock.uptimeMillis() - start) * 12 / 1000
+                            val bytes = crop.frames[(tick % crop.frames.size).toInt()]
+                            image = withContext(Dispatchers.Default) {
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            } ?: crop.bitmap
+                            kotlinx.coroutines.delay((start + (tick + 1) * 1000 / 12 - android.os.SystemClock.uptimeMillis()).coerceAtLeast(1L))
+                        }
+                    }
+                } else if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) job?.cancel()
+            }
+            owner.lifecycle.addObserver(observer)
+            onDispose { job?.cancel(); owner.lifecycle.removeObserver(observer) }
+        }
+    }
+    val painter = preview ?: remember(image) { image?.let { BitmapPainter(it.asImageBitmap()) } } ?: return
     Canvas(modifier) {
         val image = painter.intrinsicSize.cover(size, crop.zoom)
         translate((size.width - image.width) * crop.x, (size.height - image.height) * crop.y) {
@@ -133,6 +180,14 @@ internal fun CardPhoto(crop: CardBackground, modifier: Modifier, preview: Painte
 
 @Composable
 internal fun CardCropDialog(initial: CardBackground, aspect: Float, cancel: () -> Unit, save: (CardBackground) -> Unit) {
+    val context = LocalContext.current
+    val video = remember(initial.uri) {
+        runCatching { context.contentResolver.getType(Uri.parse(initial.uri))?.startsWith("video/") == true }.getOrDefault(false)
+    }
+    if (video) {
+        LoopEditor(initial.uri, aspect, cancel, save)
+        return
+    }
     var crop by remember(initial) { mutableStateOf(initial) }
     val painter = cardPainter(initial.uri)
     val loaded = painter.state as? AsyncImagePainter.State.Success
@@ -189,4 +244,135 @@ internal fun CardCropDialog(initial: CardBackground, aspect: Float, cancel: () -
             }
         }) { Text(if (saving) tr("Menyimpan…") else tr("Simpan")) }
     }, dismissButton = { if (!saving) CancelButton(onClick = cancel) })
+}
+
+private inline fun <T> readClip(ctx: Context, uri: String, block: (MediaMetadataRetriever) -> T): T {
+    val reader = MediaMetadataRetriever()
+    try {
+        reader.setDataSource(ctx, Uri.parse(uri))
+        return block(reader)
+    } finally { reader.release() }
+}
+
+private fun MediaMetadataRetriever.frame(ms: Long): Bitmap {
+    val w = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 640
+    val h = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 360
+    val factor = (640f / maxOf(w,h)).coerceAtMost(1f)
+    val option = MediaMetadataRetriever.OPTION_CLOSEST
+    if (android.os.Build.VERSION.SDK_INT >= 27)
+        return requireNotNull(getScaledFrameAtTime(ms*1000, option, (w*factor).toInt().coerceAtLeast(1), (h*factor).toInt().coerceAtLeast(1)))
+    val raw = requireNotNull(getFrameAtTime(ms*1000, option))
+    val scaled = Bitmap.createScaledBitmap(raw, (raw.width*factor).toInt().coerceAtLeast(1),
+        (raw.height*factor).toInt().coerceAtLeast(1), true)
+    if (raw !== scaled) raw.recycle()
+    return scaled
+}
+
+@Composable
+private fun LoopEditor(uri: String, aspect: Float, cancel: () -> Unit, save: (CardBackground) -> Unit) {
+    val ctx = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var length by remember { mutableLongStateOf(0L) }
+    var start by remember { mutableFloatStateOf(0f) }
+    var duration by remember { mutableFloatStateOf(0f) }
+    var crop by remember { mutableStateOf(CardBackground("astra-loop-v1")) }
+    var error by remember { mutableStateOf(false) }
+    var progress by remember { mutableIntStateOf(-1) }
+    val busy = progress >= 0
+    LaunchedEffect(uri) {
+        try {
+            length = withContext(Dispatchers.IO) { readClip(ctx,uri) {
+                requireNotNull(it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)).toLong().also { n -> require(n > 0) }
+            } }
+            duration = minOf(4000f,length.toFloat())
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { error = true }
+    }
+    LaunchedEffect(start, duration, busy) {
+        if (duration <= 0 || busy) return@LaunchedEffect
+        error = false
+        kotlinx.coroutines.delay(180)
+        try {
+            withContext(Dispatchers.IO) {
+                val reader = MediaMetadataRetriever()
+                try {
+                    reader.setDataSource(ctx, Uri.parse(uri))
+                    val epoch = android.os.SystemClock.uptimeMillis()
+                    while (isActive) {
+                        val time = start.toLong() + (android.os.SystemClock.uptimeMillis() - epoch) % duration.toLong().coerceAtLeast(1)
+                        val bmp = reader.frame(time)
+                        withContext(Dispatchers.Main) { crop = crop.copy(bitmap = bmp) }
+                        kotlinx.coroutines.delay(80)
+                    }
+                } finally { reader.release() }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { error = true }
+    }
+    VaultDialog({ if (!busy) cancel() }, confirmButton = {
+        TextButton(enabled = !busy && crop.bitmap != null && !error, onClick = {
+            progress = 0
+            val selected = crop
+            val offset = start.toLong()
+            val count = (duration * 12 / 1000).toInt().coerceIn(1,96)
+            scope.launch {
+                try {
+                    val frames = withContext(Dispatchers.IO) {
+                        readClip(ctx,uri) { reader ->
+                            var budget = 24_000_000
+                            List(count) { i ->
+                                ensureActive()
+                                val bmp = reader.frame(offset + i*1000L/12)
+                                try {
+                                    val buffer = java.io.ByteArrayOutputStream()
+                                    check(bmp.compress(Bitmap.CompressFormat.JPEG,84,buffer))
+                                    budget -= buffer.size()
+                                    check(budget >= 0)
+                                    progress = (i+1)*100/count
+                                    buffer.toByteArray()
+                                } finally { bmp.recycle() }
+                            }
+                        }
+                    }
+                    val result = selected.copy(frames = frames)
+                    CardStore.save(ctx,result)
+                    save(result)
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) {
+                    progress = -1
+                    android.widget.Toast.makeText(ctx,tr("Gagal menyimpan latar. Periksa ruang penyimpanan."),1).show()
+                }
+            }
+        }) { Text(if (busy) "$progress%" else tr("Simpan")) }
+    }, dismissButton = { CancelButton(enabled = !busy, onClick = cancel) },
+    title = { Text(tr("Atur latar kartu")) }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Box(Modifier.fillMaxWidth().aspectRatio(aspect).clip(MaterialTheme.shapes.large),
+                contentAlignment = Alignment.Center) {
+                if (error) Text(tr("Video tidak bisa diputar. Periksa izin dan format file."))
+                else if (crop.bitmap == null) CircularProgressIndicator()
+                else CardPhoto(crop, Modifier.matchParentSize().pointerInput(busy) {
+                    if (!busy) detectTransformGestures { _, pan, scale, _ ->
+                        val bmp = crop.bitmap ?: return@detectTransformGestures
+                        val zoom = (crop.zoom * scale).coerceIn(1f,5f)
+                        val shown = Size(bmp.width.toFloat(),bmp.height.toFloat()).cover(Size(size.width.toFloat(),size.height.toFloat()),zoom)
+                        crop = crop.copy(zoom = zoom,
+                            x = (crop.x - pan.x / (shown.width - size.width).coerceAtLeast(1f)).coerceIn(0f,1f),
+                            y = (crop.y - pan.y / (shown.height - size.height).coerceAtLeast(1f)).coerceIn(0f,1f))
+                    }
+                })
+            }
+            if (duration > 0f) {
+                Text("▶ %.2f s  →  %.2f s".format(start/1000,(start+duration)/1000))
+                if (length > duration) Slider(start, { start = it }, enabled = !busy, valueRange = 0f..(length-duration))
+                Text(tr("Durasi") + " · %.2f s".format(duration/1000))
+                if (length > 1000) Slider(duration, {
+                    duration = it
+                    start = start.coerceAtMost(length-it)
+                }, enabled = !busy, valueRange = 1000f..minOf(length.toFloat(),8000f))
+                Text("Zoom · %.1f×".format(crop.zoom))
+                Slider(crop.zoom, { crop = crop.copy(zoom = it) }, enabled = !busy, valueRange = 1f..5f)
+            }
+        }
+    })
 }
