@@ -26,6 +26,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -46,7 +56,7 @@ import coil.request.ImageRequest
 
 internal data class CardBackground(
     val uri: String, val zoom: Float = 1f, val x: Float = .5f, val y: Float = .5f,
-    val bitmap: Bitmap? = null, val frames: List<ByteArray> = emptyList()
+    val bitmap: Bitmap? = null, val frames: List<ByteArray> = emptyList(), val animated: ByteArray? = null
 )
 
 private fun photoRequest(ctx: Context, uri: String) = ImageRequest.Builder(ctx)
@@ -67,6 +77,11 @@ internal object CardStore {
     private fun read(ctx: Context, file: File): CardBackground =
         DataInputStream(encrypted(ctx, file).openFileInput().buffered()).use { input ->
             val crop = CardBackground(input.readUTF(), input.readFloat(), input.readFloat(), input.readFloat())
+            if (crop.uri == "astra-animation-v1") {
+                val n = input.readInt()
+                require(n in 1..24_000_000)
+                return@use crop.copy(animated = ByteArray(n).also { input.readFully(it) })
+            }
             if (crop.uri == "astra-loop-v1") {
                 val count = input.readInt()
                 require(count in 1..96)
@@ -85,7 +100,7 @@ internal object CardStore {
         }
 
     private fun write(ctx: Context, crop: CardBackground) {
-        val photo = requireNotNull(crop.bitmap)
+        val photo = crop.bitmap
         val dest = target(ctx)
         // EncryptedFile authenticates the basename, so only the parent directory differs.
         val staging = File(ctx.noBackupFilesDir, "card-staging").apply { mkdirs() }
@@ -97,7 +112,10 @@ internal object CardStore {
                 out.writeFloat(crop.zoom)
                 out.writeFloat(crop.x)
                 out.writeFloat(crop.y)
-                if (crop.frames.isEmpty()) check(photo.compress(Bitmap.CompressFormat.PNG, 100, out))
+                if (crop.animated != null) {
+                    out.writeInt(crop.animated.size)
+                    out.write(crop.animated)
+                } else if (crop.frames.isEmpty()) check(requireNotNull(photo).compress(Bitmap.CompressFormat.PNG, 100, out))
                 else {
                     out.writeInt(crop.frames.size)
                     crop.frames.forEach { bytes -> out.writeInt(bytes.size); out.write(bytes) }
@@ -132,10 +150,33 @@ internal object CardStore {
 }
 
 @Composable
-private fun cardPainter(uri: String): AsyncImagePainter {
+private fun cardPainter(source: Any): AsyncImagePainter {
     val context = LocalContext.current
-    return rememberAsyncImagePainter(remember(uri, context) { photoRequest(context, uri) })
+    val loader = remember(context) {
+        context.imageLoader.newBuilder().components {
+            if (android.os.Build.VERSION.SDK_INT >= 28) add(coil.decode.ImageDecoderDecoder.Factory())
+            else add(coil.decode.GifDecoder.Factory())
+        }.build()
+    }
+    val request = remember(source, context) {
+        ImageRequest.Builder(context).data(source).size(1280).allowHardware(false)
+            .diskCachePolicy(CachePolicy.DISABLED).memoryCachePolicy(CachePolicy.DISABLED).build()
+    }
+    return rememberAsyncImagePainter(request, imageLoader = loader)
 }
+
+private fun animationBytes(context: Context, uri: String): ByteArray =
+    requireNotNull(context.contentResolver.openInputStream(Uri.parse(uri))).use { source ->
+        val sink = java.io.ByteArrayOutputStream()
+        val block = ByteArray(65536)
+        while (true) {
+            val n = source.read(block)
+            if (n < 0) break
+            require(sink.size() + n <= 24_000_000)
+            sink.write(block, 0, n)
+        }
+        sink.toByteArray()
+    }
 
 private fun Size.cover(frame: Size, zoom: Float): Size {
     val factor = maxOf(frame.width / width, frame.height / height) * zoom
@@ -169,7 +210,9 @@ internal fun CardPhoto(crop: CardBackground, modifier: Modifier, preview: Painte
             onDispose { job?.cancel(); owner.lifecycle.removeObserver(observer) }
         }
     }
-    val painter = preview ?: remember(image) { image?.let { BitmapPainter(it.asImageBitmap()) } } ?: return
+    val moving = if (preview == null && crop.animated != null) cardPainter(crop.animated) else null
+    if (moving != null && moving.state !is AsyncImagePainter.State.Success) return
+    val painter = preview ?: moving ?: remember(image) { image?.let { BitmapPainter(it.asImageBitmap()) } } ?: return
     Canvas(modifier) {
         val image = painter.intrinsicSize.cover(size, crop.zoom)
         translate((size.width - image.width) * crop.x, (size.height - image.height) * crop.y) {
@@ -231,8 +274,12 @@ internal fun CardCropDialog(initial: CardBackground, aspect: Float, cancel: () -
                 val selected = crop
                 scope.launch {
                     try {
-                        val photo = withContext(Dispatchers.IO) { loaded.result.drawable.toBitmap() }
-                        val next = selected.copy(bitmap = photo)
+                        val next = withContext(Dispatchers.IO) {
+                            if (loaded.result.drawable is android.graphics.drawable.Animatable)
+                                selected.copy(uri = "astra-animation-v1", bitmap = null,
+                                    animated = animationBytes(ctx, initial.uri))
+                            else selected.copy(bitmap = loaded.result.drawable.toBitmap())
+                        }
                         CardStore.save(ctx.applicationContext, next)
                         save(next)
                     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -275,6 +322,8 @@ private fun LoopEditor(uri: String, aspect: Float, cancel: () -> Unit, save: (Ca
     var length by remember { mutableLongStateOf(0L) }
     var start by remember { mutableFloatStateOf(0f) }
     var duration by remember { mutableFloatStateOf(0f) }
+    var playing by remember { mutableStateOf(true) }
+    var playhead by remember { mutableFloatStateOf(0f) }
     var crop by remember { mutableStateOf(CardBackground("astra-loop-v1")) }
     var error by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(-1) }
@@ -288,10 +337,11 @@ private fun LoopEditor(uri: String, aspect: Float, cancel: () -> Unit, save: (Ca
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { error = true }
     }
-    LaunchedEffect(start, duration, busy) {
+    LaunchedEffect(start, duration, busy, playing) {
         if (duration <= 0 || busy) return@LaunchedEffect
         error = false
-        kotlinx.coroutines.delay(180)
+        playhead = start
+        kotlinx.coroutines.delay(100)
         try {
             withContext(Dispatchers.IO) {
                 val reader = MediaMetadataRetriever()
@@ -301,7 +351,8 @@ private fun LoopEditor(uri: String, aspect: Float, cancel: () -> Unit, save: (Ca
                     while (isActive) {
                         val time = start.toLong() + (android.os.SystemClock.uptimeMillis() - epoch) % duration.toLong().coerceAtLeast(1)
                         val bmp = reader.frame(time)
-                        withContext(Dispatchers.Main) { crop = crop.copy(bitmap = bmp) }
+                        withContext(Dispatchers.Main) { crop = crop.copy(bitmap = bmp); playhead = time.toFloat() }
+                        if (!playing) break
                         kotlinx.coroutines.delay(80)
                     }
                 } finally { reader.release() }
@@ -363,16 +414,119 @@ private fun LoopEditor(uri: String, aspect: Float, cancel: () -> Unit, save: (Ca
                 })
             }
             if (duration > 0f) {
-                Text("▶ %.2f s  →  %.2f s".format(start/1000,(start+duration)/1000))
-                if (length > duration) Slider(start, { start = it }, enabled = !busy, valueRange = 0f..(length-duration))
-                Text(tr("Durasi") + " · %.2f s".format(duration/1000))
-                if (length > 1000) Slider(duration, {
-                    duration = it
-                    start = start.coerceAtMost(length-it)
-                }, enabled = !busy, valueRange = 1000f..minOf(length.toFloat(),8000f))
+                FilmStrip(uri, length.toFloat(), start, duration, playhead, playing, !busy,
+                    { playing = !playing }) { offset, span ->
+                    start = offset
+                    duration = span
+                }
+                Text("%.2f – %.2f s   ·   %.2f s".format(start/1000, (start+duration)/1000, duration/1000),
+                    style = MaterialTheme.typography.labelMedium)
                 Text("Zoom · %.1f×".format(crop.zoom))
                 Slider(crop.zoom, { crop = crop.copy(zoom = it) }, enabled = !busy, valueRange = 1f..5f)
             }
         }
     })
+}
+
+// Keep handles usable even for long videos by displaying a movable 10-second window.
+@Composable
+private fun FilmStrip(uri: String, length: Float, start: Float, duration: Float,
+    playhead: Float, playing: Boolean, enabled: Boolean, toggle: () -> Unit,
+    change: (Float,Float) -> Unit) {
+    val ctx = LocalContext.current.applicationContext
+    val window = minOf(10000f,length)
+    var origin by remember(uri) { mutableFloatStateOf(0f) }
+    val currentStart by rememberUpdatedState(start)
+    val currentSpan by rememberUpdatedState(duration)
+    val frames by produceState<List<Bitmap>>(emptyList(), uri, origin) {
+        kotlinx.coroutines.delay(120)
+        try {
+            value = withContext(Dispatchers.IO) {
+                readClip(ctx,uri) { reader ->
+                    List(8) { i ->
+                        ensureActive()
+                        val bitmap = reader.frame((origin + window * (i + .5f) / 8).toLong())
+                        val small = Bitmap.createScaledBitmap(bitmap, 96, 96, true)
+                        if (small !== bitmap) bitmap.recycle()
+                        small
+                    }
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { value = emptyList() }
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).clip(RoundedCornerShape(10.dp))
+        .background(Color(0xFF353845)), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(toggle, enabled = enabled) {
+            Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                if (playing) tr("Jeda") else tr("Putar"), tint = Color.White)
+        }
+        Box(Modifier.weight(1f).height(64.dp)) {
+            Row(Modifier.fillMaxSize().padding(horizontal = 11.dp, vertical = 4.dp)) {
+                frames.forEach { bmp ->
+                    Image(bmp.asImageBitmap(), null, Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Crop)
+                }
+            }
+            Canvas(Modifier.matchParentSize().pointerInput(origin, window, enabled) {
+                if (!enabled) return@pointerInput
+                val inset = 11.dp.toPx()
+                val width = (size.width - 2*inset).coerceAtLeast(1f)
+                val minSpan = minOf(1000f,window)
+                var side = 0
+                var left = 0f
+                var right = 0f
+                var delta = 0f
+                detectDragGestures(onDragStart = { point ->
+                    left = currentStart
+                    right = left + currentSpan
+                    delta = 0f
+                    val x = origin + (point.x - inset) / width * window
+                    val grip = minOf(16.dp.toPx() / width * window, currentSpan * .33f)
+                    side = when {
+                        x <= left + grip -> -1
+                        x >= right - grip -> 1
+                        else -> 0
+                    }
+                }) { event, movement ->
+                    event.consume()
+                    delta += movement.x / width * window
+                    when (side) {
+                        -1 -> {
+                            val lo = maxOf(origin, right - 8000f)
+                            val pos = (left + delta).coerceIn(lo, maxOf(lo,right-minSpan))
+                            change(pos,right-pos)
+                        }
+                        1 -> change(left,(right + delta - left).coerceIn(minSpan,
+                            maxOf(minSpan,minOf(8000f,origin+window-left))))
+                        else -> change((left + delta).coerceIn(origin,maxOf(origin,origin+window-(right-left))),right-left)
+                    }
+                }
+            }) {
+                val inset = 11.dp.toPx()
+                val w = size.width - inset*2
+                fun x(t: Float) = inset + w*((t-origin)/window).coerceIn(0f,1f)
+                val a = x(start)
+                val b = x(start+duration)
+                val gold = Color(0xFFFFC827)
+                val h = size.height
+                drawRect(Color.Black.copy(.55f), size = Size(a,h))
+                drawRect(Color.Black.copy(.55f), Offset(b,0f), Size(size.width-b,h))
+                for (y in listOf(2.dp.toPx(), h-2.dp.toPx()))
+                    drawLine(gold, Offset(a,y),Offset(b,y),4.dp.toPx())
+                drawLine(Color.White, Offset(x(playhead),0f),Offset(x(playhead),h),2.dp.toPx())
+                for (edge in listOf(a,b)) {
+                    drawRoundRect(gold,Offset(edge-inset,0f),Size(2*inset,h),androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()))
+                    val dx = if (edge == a) -3.dp.toPx() else 3.dp.toPx()
+                    for (dy in listOf(-8.dp.toPx(),8.dp.toPx()))
+                        drawLine(Color.Black,Offset(edge-dx,h/2+dy), Offset(edge+dx,h/2),2.dp.toPx())
+                }
+            }
+        }
+    }
+    if (length > window) Slider(value = origin, enabled = enabled, valueRange = 0f..(length-window),
+        onValueChange = {
+            val shift = it-origin
+            origin = it
+            change((start + shift).coerceIn(it,maxOf(it,it+window-duration)),duration)
+        })
 }
