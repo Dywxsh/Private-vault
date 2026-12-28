@@ -59,7 +59,8 @@ internal fun SupportLinks() {
 
 @Composable
 private fun Tips(close: () -> Unit) {
-    VaultDialog(close, { CancelButton(tr("Tutup"), onClick = close) }, title = { Text(tr("Panduan fitur & tips")) },
+    AlertDialog(close, { CancelButton(tr("Tutup"), onClick = close) },
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f), tonalElevation = 0.dp, title = { Text(tr("Panduan fitur & tips")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 var expanded by remember { mutableStateOf<String?>(null) }
@@ -123,25 +124,34 @@ internal fun StoragePanel(repo: VaultRepository, changed: () -> Unit) {
             }.getOrNull()
         }
     }
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = Card) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = Color(0xFF101A35), contentColor = Color.White,
+        border = BorderStroke(1.dp, Color(0xFF396080))) {
+        Column(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color(0xFF123C51),Color(0xFF111D37),Color(0xFF282048)))).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tr("Penyimpanan internal"), fontWeight = FontWeight.Bold)
             val data = stats
             if (data == null) Text(tr("Tidak tersedia")) else {
                 val (app,used,total) = data
                 val fraction = used.toFloat() / total
-                val vaultColor = Color(0xFF8362EA)
-                val othersColor = Color(0xFF10ABA1)
+                val vaultColor = Color(0xFFC29AFF)
+                val othersColor = Color(0xFF36FBE1)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val inset = 4.dp.toPx()
+                            for (width in listOf(13, 19, 26)) drawArc(othersColor.copy(alpha = .08f), -90f,
+                                360f * fraction, false, androidx.compose.ui.geometry.Offset(inset,inset),
+                                androidx.compose.ui.geometry.Size(size.width-2*inset,size.height-2*inset),
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(width.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                        }
                         CircularProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxSize(),
-                            color = othersColor, trackColor = Muted.copy(alpha = .16f), strokeWidth = 8.dp)
+                            color = othersColor, trackColor = Color.White.copy(alpha = .16f), strokeWidth = 8.dp)
                         Text("%.0f%%".format(fraction * 100), fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
                     Column(Modifier.weight(1f)) {
                         Text(tr("Terpakai"), style = MaterialTheme.typography.labelLarge)
                         Text("%.1f / %.0f GB".format(used/1e9, total/1e9), fontWeight = FontWeight.Bold)
-                        Text(tr("Tersedia") + " · %.1f GB".format((total-used)/1e9), color = Muted)
+                        Text(tr("Tersedia") + " · %.1f GB".format((total-used)/1e9), color = Color(0xFFCEDBF1))
                     }
                 }
                 Canvas(Modifier.fillMaxWidth().height(12.dp).clip(CircleShape)) {
