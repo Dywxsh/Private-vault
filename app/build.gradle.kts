@@ -21,7 +21,7 @@ android {
         }
     }
     buildTypes {
-        debug { applicationIdSuffix = ".debug"; versionNameSuffix = "-debug" }
+        debug { applicationIdSuffix = ".beta"; versionNameSuffix = "-beta" }
         release {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
@@ -89,3 +89,48 @@ val prepareLauncher = tasks.register("prepareLauncher") {
 }
 android.sourceSets.getByName("main").res.srcDir(launcherResources)
 tasks.named("preBuild") { dependsOn(prepareLauncher) }
+
+// Debug-only overlays keep production branding and the signed app ID unchanged.
+val betaResources = layout.buildDirectory.dir("generated/astraBetaRes")
+val prepareBetaBranding = tasks.register("prepareBetaBranding") {
+    outputs.dir(betaResources)
+    doLast {
+        fun resource(path: String, xml: String) {
+            betaResources.get().file(path).asFile.apply {
+                parentFile.mkdirs()
+                writeText(xml.trimIndent())
+            }
+        }
+        resource("values/beta.xml", """
+            <resources>
+                <string name="app_name">Astra Vault Beta</string>
+                <color name="beta_ink">#1B1039</color>
+            </resources>
+        """)
+        resource("mipmap-anydpi-v26/dhika_launcher.xml", """
+            <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+                <background android:drawable="@color/beta_ink"/>
+                <foreground android:drawable="@drawable/astra_beta"/>
+            </adaptive-icon>
+        """)
+        resource("drawable/astra_beta.xml", """
+            <vector xmlns:android="http://schemas.android.com/apk/res/android"
+                xmlns:aapt="http://schemas.android.com/aapt"
+                android:width="108dp" android:height="108dp"
+                android:viewportWidth="108" android:viewportHeight="108">
+                <path android:fillType="evenOdd"
+                    android:pathData="M47,30 Q54,19 61,30 L79,60 C82,67 75,72 69,68 L60,62 Q54,58 48,62 L39,68 C33,72 26,67 29,60 Z M51,37 Q54,32 57,37 L68,56 Q70,61 65,58 Q54,49 43,58 Q38,61 40,56 Z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient android:startX="54" android:startY="24" android:endX="54" android:endY="70"
+                            android:startColor="#F0D6FF" android:centerColor="#BD8BFF" android:endColor="#8555FF"/>
+                    </aapt:attr>
+                </path>
+                <path android:fillColor="#DCC8FF" android:pathData="M40,69 H68 A6,6 0,0 1,68,81 H40 A6,6 0,0 1,40,69 Z"/>
+                <path android:strokeColor="#26114F" android:strokeWidth="1.55" android:strokeLineJoin="round"
+                    android:pathData="M42,78 V72 H45 C48,72 48,75 45,75 H42 M45,75 C48,75 48,78 45,78 H42 M54,72 H49.5 V78 H54 M49.5,75 H53.3 M55.5,72 H61 M58.25,72 V78.7 M61.5,78.5 L64.2,72 H65 L67.7,78.5 M62.5,76.5 H66.7"/>
+            </vector>
+        """)
+    }
+}
+android.sourceSets.getByName("debug").res.srcDir(betaResources)
+tasks.matching { it.name == "preDebugBuild" }.configureEach { dependsOn(prepareBetaBranding) }
