@@ -122,7 +122,7 @@ fun UpdatePrompt(ctx: Context, release: AppUpdate?, close: () -> Unit) {
     VaultDialog(onDismissRequest = close, title = { Text(release?.let { "Astra Vault v${it.versionName}" } ?: tr("Gagal memeriksa versi")) },
         text = {
             Column(Modifier.heightIn(max = 290.dp).verticalScroll(rememberScrollState())) {
-                Text(release?.notes?.ifBlank { tr("Catatan rilis tersedia di situs Astra Vault.") } ?: tr("Periksa koneksi atau buka situs resmi."))
+                if (release == null) Text(tr("Periksa koneksi atau buka situs resmi.")) else Text("%.1f MB".format(release.size / 1e6))
                 val (done, total) = progress
                 if (total > 0) {
                     LinearProgressIndicator(progress = { done.toFloat() / total }, modifier = Modifier.fillMaxWidth())
