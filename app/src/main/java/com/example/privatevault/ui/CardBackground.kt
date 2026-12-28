@@ -1,6 +1,7 @@
 package com.example.privatevault.ui
 
 import android.content.Context
+import androidx.compose.ui.graphics.graphicsLayer
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.asImageBitmap
@@ -328,40 +329,70 @@ private fun LoopEditor(uri: String, aspect: Float, cancel: () -> Unit, save: (Ca
     var error by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(-1) }
     val busy = progress >= 0
-    LaunchedEffect(uri) {
-        try {
-            length = withContext(Dispatchers.IO) { readClip(ctx,uri) {
-                requireNotNull(it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)).toLong().also { n -> require(n > 0) }
-            } }
-            duration = minOf(4000f,length.toFloat())
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (_: Exception) { error = true }
+    val player = remember(uri) {
+        androidx.media3.exoplayer.ExoPlayer.Builder(ctx).build().apply {
+            volume = 0f
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO,true).build()
+        }
     }
-    LaunchedEffect(start, duration, busy, playing) {
-        if (duration <= 0 || busy) return@LaunchedEffect
-        error = false
-        playhead = start
-        kotlinx.coroutines.delay(100)
-        try {
-            withContext(Dispatchers.IO) {
-                val reader = MediaMetadataRetriever()
-                try {
-                    reader.setDataSource(ctx, Uri.parse(uri))
-                    val epoch = android.os.SystemClock.uptimeMillis()
-                    while (isActive) {
-                        val time = start.toLong() + (android.os.SystemClock.uptimeMillis() - epoch) % duration.toLong().coerceAtLeast(1)
-                        val bmp = reader.frame(time)
-                        withContext(Dispatchers.Main) { crop = crop.copy(bitmap = bmp); playhead = time.toFloat() }
-                        if (!playing) break
-                        kotlinx.coroutines.delay(80)
-                    }
-                } finally { reader.release() }
+    var video by remember(uri) { mutableStateOf(Size.Zero) }
+    var ready by remember(uri) { mutableStateOf(false) }
+    val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    var visible by remember { mutableStateOf(false) }
+    DisposableEffect(owner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            visible = owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    DisposableEffect(player) {
+        player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onVideoSizeChanged(v: androidx.media3.common.VideoSize) {
+                if (v.width > 0 && v.height > 0) video = Size(v.width*v.pixelWidthHeightRatio, v.height.toFloat())
             }
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (_: Exception) { error = true }
+            override fun onRenderedFirstFrame() { ready = true }
+            override fun onPlayerError(e: androidx.media3.common.PlaybackException) { error = true }
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == androidx.media3.common.Player.STATE_READY && length == 0L) {
+                    if (player.duration <= 0) error = true
+                    else {
+                        length = player.duration
+                        duration = minOf(4000f,length.toFloat())
+                    }
+                }
+            }
+        })
+        player.setMediaItem(androidx.media3.common.MediaItem.fromUri(uri))
+        player.prepare()
+        onDispose { player.release() }
+    }
+    // Limit seeks to ten per second and always pick up the latest handle position.
+    var pending by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(player,visible,busy,playing) {
+        if (!visible || busy) { player.pause(); return@LaunchedEffect }
+        while (isActive) {
+            val target = pending
+            if (target != null) {
+                player.pause()
+                playhead = target.toFloat()
+                pending = null
+                player.seekTo(target)
+                kotlinx.coroutines.delay(100)
+                continue
+            }
+            val position = player.currentPosition
+            if (duration > 0 && playing && (position >= start+duration || position < start.toLong() || player.playbackState == androidx.media3.common.Player.STATE_ENDED)) {
+                player.seekTo(start.toLong())
+            }
+            if (player.playWhenReady != playing) player.playWhenReady = playing
+            playhead = player.currentPosition.toFloat()
+            kotlinx.coroutines.delay(33)
+        }
     }
     VaultDialog({ if (!busy) cancel() }, confirmButton = {
-        TextButton(enabled = !busy && crop.bitmap != null && !error, onClick = {
+        TextButton(enabled = !busy && ready && duration > 0 && !error, onClick = {
             progress = 0
             val selected = crop
             val offset = start.toLong()
@@ -385,7 +416,7 @@ private fun LoopEditor(uri: String, aspect: Float, cancel: () -> Unit, save: (Ca
                             }
                         }
                     }
-                    val result = selected.copy(frames = frames)
+                    val result = selected.copy(frames = frames, bitmap = BitmapFactory.decodeByteArray(frames.first(),0,frames.first().size))
                     CardStore.save(ctx,result)
                     save(result)
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -401,21 +432,35 @@ private fun LoopEditor(uri: String, aspect: Float, cancel: () -> Unit, save: (Ca
             Box(Modifier.fillMaxWidth().aspectRatio(aspect).clip(MaterialTheme.shapes.large),
                 contentAlignment = Alignment.Center) {
                 if (error) Text(tr("Video tidak bisa diputar. Periksa izin dan format file."))
-                else if (crop.bitmap == null) CircularProgressIndicator()
-                else CardPhoto(crop, Modifier.matchParentSize().pointerInput(busy) {
-                    if (!busy) detectTransformGestures { _, pan, scale, _ ->
-                        val bmp = crop.bitmap ?: return@detectTransformGestures
-                        val zoom = (crop.zoom * scale).coerceIn(1f,5f)
-                        val shown = Size(bmp.width.toFloat(),bmp.height.toFloat()).cover(Size(size.width.toFloat(),size.height.toFloat()),zoom)
-                        crop = crop.copy(zoom = zoom,
-                            x = (crop.x - pan.x / (shown.width - size.width).coerceAtLeast(1f)).coerceIn(0f,1f),
-                            y = (crop.y - pan.y / (shown.height - size.height).coerceAtLeast(1f)).coerceIn(0f,1f))
-                    }
-                })
+                else {
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        factory = { android.view.TextureView(it).also(player::setVideoTextureView) },
+                        modifier = Modifier.matchParentSize().graphicsLayer {
+                            if (video != Size.Zero && size.width > 0 && size.height > 0) {
+                                val shown = video.cover(size,crop.zoom)
+                                scaleX = shown.width / size.width
+                                scaleY = shown.height / size.height
+                                translationX = (size.width-shown.width)*(crop.x-.5f)
+                                translationY = (size.height-shown.height)*(crop.y-.5f)
+                            }
+                        })
+                    if (!ready) CircularProgressIndicator()
+                    Box(Modifier.matchParentSize().pointerInput(busy) {
+                        if (!busy) detectTransformGestures { _, pan, scale, _ ->
+                            if (video == Size.Zero) return@detectTransformGestures
+                            val zoom = (crop.zoom * scale).coerceIn(1f,5f)
+                            val shown = video.cover(Size(size.width.toFloat(),size.height.toFloat()),zoom)
+                            crop = crop.copy(zoom = zoom,
+                                x = (crop.x - pan.x / (shown.width - size.width).coerceAtLeast(1f)).coerceIn(0f,1f),
+                                y = (crop.y - pan.y / (shown.height - size.height).coerceAtLeast(1f)).coerceIn(0f,1f))
+                        }
+                    })
+                }
             }
             if (duration > 0f) {
-                FilmStrip(uri, length.toFloat(), start, duration, playhead, playing, !busy,
+                FilmStrip(uri, length.toFloat(), start, duration, { playhead }, playing, !busy,
                     { playing = !playing }) { offset, span ->
+                    pending = if (offset == start && span != duration) (offset + span - 80).coerceAtLeast(offset).toLong() else offset.toLong()
                     start = offset
                     duration = span
                 }
@@ -431,7 +476,7 @@ private fun LoopEditor(uri: String, aspect: Float, cancel: () -> Unit, save: (Ca
 // Keep handles usable even for long videos by displaying a movable 10-second window.
 @Composable
 private fun FilmStrip(uri: String, length: Float, start: Float, duration: Float,
-    playhead: Float, playing: Boolean, enabled: Boolean, toggle: () -> Unit,
+    playhead: () -> Float, playing: Boolean, enabled: Boolean, toggle: () -> Unit,
     change: (Float,Float) -> Unit) {
     val ctx = LocalContext.current.applicationContext
     val window = minOf(10000f,length)
@@ -445,7 +490,11 @@ private fun FilmStrip(uri: String, length: Float, start: Float, duration: Float,
                 readClip(ctx,uri) { reader ->
                     List(8) { i ->
                         ensureActive()
-                        val bitmap = reader.frame((origin + window * (i + .5f) / 8).toLong())
+                        val ms = (origin + window * (i + .5f) / 8).toLong()
+                        val bitmap = if (android.os.Build.VERSION.SDK_INT >= 27)
+                            reader.getScaledFrameAtTime(ms*1000, MediaMetadataRetriever.OPTION_CLOSEST, 128,128)
+                                ?: reader.frame(ms)
+                        else reader.frame(ms)
                         val small = Bitmap.createScaledBitmap(bitmap, 96, 96, true)
                         if (small !== bitmap) bitmap.recycle()
                         small
@@ -513,7 +562,7 @@ private fun FilmStrip(uri: String, length: Float, start: Float, duration: Float,
                 drawRect(Color.Black.copy(.55f), Offset(b,0f), Size(size.width-b,h))
                 for (y in listOf(2.dp.toPx(), h-2.dp.toPx()))
                     drawLine(gold, Offset(a,y),Offset(b,y),4.dp.toPx())
-                drawLine(Color.White, Offset(x(playhead),0f),Offset(x(playhead),h),2.dp.toPx())
+                drawLine(Color.White, Offset(x(playhead()),0f),Offset(x(playhead()),h),2.dp.toPx())
                 for (edge in listOf(a,b)) {
                     drawRoundRect(gold,Offset(edge-inset,0f),Size(2*inset,h),androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()))
                     val dx = if (edge == a) -3.dp.toPx() else 3.dp.toPx()
