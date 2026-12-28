@@ -307,15 +307,42 @@ private fun Selection(repo: VaultRepository, session: Session? = null, share: (L
     else if (list.isEmpty()) Text(tr("Belum ada file di brankas."))
     else {
         Text(tr("Pilih maksimal 50 file · 512 MiB. Penerima mendapatkan salinan yang bisa dibuka."))
-        LazyColumn(Modifier.fillMaxWidth().height(240.dp)) {
-            items(list, key = { it.file.absolutePath }) { item ->
-                val marked = item in chosen
-                Row(Modifier.fillMaxWidth().clickable {
-                    if (marked) chosen.remove(item)
-                    else if (chosen.size < 50) chosen.add(item)
-                }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(marked, null)
-                    Text("${item.file.parentFile?.name} / ${item.name}", Modifier.padding(start = 10.dp))
+        var folder by remember { mutableStateOf<File?>(null) }
+        val grouped = remember(list) { list.groupBy { requireNotNull(it.file.parentFile) } }
+        val root = repo.rootFolder()
+        val current = folder
+        if (current != null) TextButton(onClick = { folder = null }) {
+            Icon(Icons.Default.ArrowBack, tr("Kembali"))
+            Text(if (current == root) tr("Utama") else current.name, maxLines = 1)
+        }
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
+            if (current == null) {
+                items((listOf(root) + grouped.keys.sortedBy { it.name.lowercase() }).distinct(), key = { it.path }) { dir ->
+                    val entries = grouped[dir].orEmpty()
+                    Row(Modifier.fillMaxWidth().clickable { folder = dir }.padding(vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        val first = entries.firstOrNull()
+                        if (first != null) Thumb(repo, first, Modifier.size(48.dp)) { folder = dir }
+                        else Icon(Icons.Default.Folder, null, Modifier.size(48.dp))
+                        Text(if (dir == root) tr("Utama") else dir.name, Modifier.weight(1f).padding(8.dp))
+                        Text(entries.size.toString())
+                    }
+                }
+            } else {
+                val entries = grouped[current].orEmpty()
+                if (entries.isEmpty()) item { Text(tr("Folder kosong")) }
+                items(entries, key = { it.file.absolutePath }) { item ->
+                    val marked = item in chosen
+                    val toggle: () -> Unit = {
+                        if (marked) chosen.remove(item)
+                        else if (chosen.size < 50) chosen.add(item)
+                    }
+                    Row(Modifier.fillMaxWidth().clickable(onClick = toggle).padding(vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Thumb(repo, item, Modifier.size(52.dp), onClick = toggle)
+                        Text(item.name, Modifier.weight(1f).padding(8.dp), maxLines = 2)
+                        Checkbox(marked, null)
+                    }
                 }
             }
         }
