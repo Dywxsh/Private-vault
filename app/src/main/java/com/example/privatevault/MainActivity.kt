@@ -143,20 +143,33 @@ class MainActivity : FragmentActivity() {
                 if (locked && intro) {
                     val rise = remember { androidx.compose.animation.core.Animatable(0f) }
                     LaunchedEffect(Unit) {
-                        rise.animateTo(1f, androidx.compose.animation.core.tween(1050))
+                        rise.animateTo(1f, androidx.compose.animation.core.tween(
+                            durationMillis = 1450, easing = androidx.compose.animation.core.LinearEasing))
+                        kotlinx.coroutines.delay(150)
                         intro = false
                     }
                     Box(Modifier.fillMaxSize().background(Bg), contentAlignment = Alignment.Center) {
                         androidx.compose.foundation.Canvas(Modifier.size(134.dp, 12.dp).offset(y = 68.dp)) {
-                            drawOval(Color.Black.copy(alpha = .15f - .09f * rise.value))
+                            val lift = kotlin.math.sin(rise.value * 3.141593f)
+                            drawOval(androidx.compose.ui.graphics.Brush.radialGradient(
+                                listOf(Color.Black.copy(alpha = .24f - .12f * lift), Color.Transparent),
+                                radius = size.width / 2f))
                         }
                         androidx.compose.foundation.Image(
                             androidx.compose.ui.res.painterResource(R.drawable.vault_mark), "Astra Vault",
                             Modifier.size(142.dp).graphicsLayer {
-                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.5f, .9f)
-                                cameraDistance = 16f * density
-                                rotationX = 82f * (1f - rise.value)
-                                rotationY = 30f * kotlin.math.sin(rise.value * 3.141593f)
+                                // Reference: low profile, rise, edge-on turn, settle front-facing.
+                                val t = rise.value
+                                fun phase(from: Float, to: Float): Float {
+                                    val f = ((t - from) / (to - from)).coerceIn(0f, 1f)
+                                    return f * f * (3f - 2f * f)
+                                }
+                                val up = phase(.13f, .62f)
+                                val turn = phase(.37f, .91f)
+                                cameraDistance = 22f * density
+                                rotationX = -65f * (1f - up)
+                                rotationY = 180f * turn
+                                translationY = (27f * (1f - up) - 10f * kotlin.math.sin(turn * 3.141593f)) * density
                             })
                     }
                 } else if (locked) {
