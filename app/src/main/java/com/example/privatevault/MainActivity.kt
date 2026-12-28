@@ -137,7 +137,29 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 var clipboard by remember { mutableStateOf<List<VaultFile>>(emptyList()) }
-                if (locked) {
+                var intro by androidx.compose.runtime.saveable.rememberSaveable {
+                    mutableStateOf(android.animation.ValueAnimator.areAnimatorsEnabled())
+                }
+                if (locked && intro) {
+                    val rise = remember { androidx.compose.animation.core.Animatable(0f) }
+                    LaunchedEffect(Unit) {
+                        rise.animateTo(1f, androidx.compose.animation.core.tween(1050))
+                        intro = false
+                    }
+                    Box(Modifier.fillMaxSize().background(Bg), contentAlignment = Alignment.Center) {
+                        androidx.compose.foundation.Canvas(Modifier.size(134.dp, 12.dp).offset(y = 68.dp)) {
+                            drawOval(Color.Black.copy(alpha = .15f - .09f * rise.value))
+                        }
+                        androidx.compose.foundation.Image(
+                            androidx.compose.ui.res.painterResource(R.drawable.vault_mark), "Astra Vault",
+                            Modifier.size(142.dp).graphicsLayer {
+                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.5f, .9f)
+                                cameraDistance = 16f * density
+                                rotationX = 82f * (1f - rise.value)
+                                rotationY = 30f * kotlin.math.sin(rise.value * 3.141593f)
+                            })
+                    }
+                } else if (locked) {
                     LockScreen(pm) { locked = false }
                 } else {
                     val catalog = remember(repo, version) { VaultCatalog() }
@@ -165,7 +187,7 @@ class MainActivity : FragmentActivity() {
                         Box(Modifier.fillMaxSize().then(frost?.source ?: Modifier).then(viewport).skyBackdrop()) {
                             when (val s = screen) {
                                 Screen.Home -> HomeScreen(repo, version,
-                                    { screen = Screen.Folder(it) },
+                                    { TabMemory.set(it.absolutePath, null); screen = Screen.Folder(it) },
                                     { file, files -> screen = Screen.View(files, files.indexOfFirst { it.file == file.file }.coerceAtLeast(0), Screen.Home) },
                                     { screen = Screen.Fav }, { screen = Screen.Settings }, { screen = Screen.Trash }, { screen = Screen.RootFiles }, changed,
                                     showBottomNav = false,
@@ -196,7 +218,7 @@ class MainActivity : FragmentActivity() {
                                         screen = Screen.View(files, files.indexOfFirst { it.file == file.file }.coerceAtLeast(0), s)
                                     }, changed, folderScrollIndex, folderScrollOffset,
                                     catalog = catalog, clipboard = clipboard, onClipboardChange = { clipboard = it }, showBottomNav = false)
-                                Screen.Search -> SearchScreen(searchState, repo, version, { searchState.reset(); screen = Screen.Home }, changed, { screen = Screen.Folder(it) }) { file, files ->
+                                Screen.Search -> SearchScreen(searchState, repo, version, { searchState.reset(); screen = Screen.Home }, changed, { TabMemory.set(it.absolutePath, null); screen = Screen.Folder(it) }) { file, files ->
                                     screen = Screen.View(files, files.indexOfFirst { it.file == file.file }.coerceAtLeast(0), Screen.Search)
                                 }
                                 is Screen.View -> ViewerScreen(repo, s.files, s.index, { screen = s.back }, changed,
@@ -281,6 +303,7 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
         // Do not gate animated WebP on a still-bitmap bounds probe.
         val drawable = try {
             ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 if (info.mimeType != "image/webp") throw PreviewError(tr("Format WebP tidak valid."))
                 val size = info.size
                 checkDimensions(size.width, size.height)
