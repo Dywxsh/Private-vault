@@ -9,6 +9,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -64,7 +67,7 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
+import androidx.compose.foundation.layout.aspectRatio
 import com.example.privatevault.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -308,6 +311,9 @@ fun ZoomImage(file: File, animation: android.graphics.drawable.Drawable? = null,
                 )
             }
             .graphicsLayer {
+                if (animation != null || file.extension.lowercase() in listOf("gif","webp")) {
+                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                }
                 scaleX = scale
                 scaleY = scale
                 translationX = offsetX
@@ -342,7 +348,7 @@ fun ZoomImage(file: File, animation: android.graphics.drawable.Drawable? = null,
     }
     val ctx = LocalContext.current
     val request = remember(file) {
-        coil.request.ImageRequest.Builder(ctx).data(file)
+        coil.request.ImageRequest.Builder(ctx).data(file).allowHardware(false).crossfade(false)
             .memoryCachePolicy(coil.request.CachePolicy.DISABLED).build() // jangan simpan foto brankas di cache memori
     }
     coil.compose.AsyncImage(
@@ -451,8 +457,15 @@ fun VideoPlayer(
         hudIcon = if (volumeFraction == 0f) Icons.Default.VolumeOff else Icons.Default.VolumeUp; hudValue = volumeFraction; hudTick++
     }
 
+    var ratio by remember(player) { mutableFloatStateOf(1f) }
+    var videoScale by remember(player, active) { mutableFloatStateOf(1f) }
+    var pan by remember(player, active) { mutableStateOf(Offset.Zero) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                if (videoSize.height > 0 && videoSize.width > 0)
+                    ratio = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+            }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) { playbackError = true }
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onPlaybackStateChanged(state: Int) {
@@ -500,20 +513,53 @@ fun VideoPlayer(
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView({ PlayerView(it).apply {
-            this.player = player
-            useController = false
-            setShutterBackgroundColor(android.graphics.Color.BLACK)
-        } }, Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
+            AndroidView(factory = { context ->
+                android.view.TextureView(context).also { player.setVideoTextureView(it) }
+            }, modifier = Modifier.aspectRatio(ratio).graphicsLayer {
+                scaleX = videoScale
+                scaleY = videoScale
+                translationX = pan.x
+                translationY = pan.y
+            }, onRelease = { player.clearVideoTextureView(it) }, update = {})
+        }
 
         if (playbackError) Text(tr("Video tidak bisa diputar. Periksa izin dan format file."),
             Modifier.align(Alignment.Center).padding(28.dp), color = Color.White)
         // Lapisan gestur: ketuk = tampil/sembunyi kontrol, ketuk dua kali = loncat 10 dtk, geser vertikal = kecerahan/volume.
         Box(Modifier.fillMaxSize()
+            .pointerInput(player, ratio, active) {
+                awaitEachGesture {
+                    awaitFirstDown(false, PointerEventPass.Initial)
+                    var pinch = false
+                    do {
+                        val e = awaitPointerEvent(PointerEventPass.Initial)
+                        val count = e.changes.count { it.pressed }
+                        if (count >= 2) pinch = true
+                        if (pinch || (videoScale > 1f && count > 0 && e.calculatePan().getDistance() > 0f)) {
+                            if (count > 0 && e.changes.any { it.pressed && it.previousPressed }) {
+                                val next = (videoScale * e.calculateZoom()).coerceIn(1f, 4f)
+                                val center = e.calculateCentroid(false) - Offset(size.width/2f, size.height/2f)
+                                val proposed = center + (pan - center) * (next / videoScale) + e.calculatePan()
+                                val dx = ((minOf(size.width.toFloat(), size.height * ratio) * next - size.width)/2).coerceAtLeast(0f)
+                                val dy = ((minOf(size.height.toFloat(), size.width / ratio) * next - size.height)/2).coerceAtLeast(0f)
+                                pan = Offset(proposed.x.coerceIn(-dx,dx), proposed.y.coerceIn(-dy,dy))
+                                videoScale = next
+                            }
+                            e.changes.forEach { it.consume() }
+                        }
+                    } while (e.changes.any { it.pressed })
+                }
+            }
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { setControls(!controls) },
                     onDoubleTap = { offset ->
+                        if (videoScale > 1f) {
+                            videoScale = 1f
+                            pan = Offset.Zero
+                            return@detectTapGestures
+                        }
                         val forward = offset.x > size.width / 2f
                         seekBy(if (forward) 10_000L else -10_000L)
                         seekForward = forward; seekTick++
@@ -1114,13 +1160,13 @@ private fun CbzPage(book: CbzBook, index: Int, vertical: Boolean) {
     if (page.animated) {
         if (extracted == true) {
             val request = remember(page.file) {
-                coil.request.ImageRequest.Builder(context).data(page.file).memoryCachePolicy(coil.request.CachePolicy.DISABLED).crossfade(false).build()
+                coil.request.ImageRequest.Builder(context).data(page.file).allowHardware(false).memoryCachePolicy(coil.request.CachePolicy.DISABLED).crossfade(false).build()
             }
             coil.compose.AsyncImage(
                 model = request,
                 imageLoader = ViewerImages.loader(context),
                 contentDescription = "${tr("Halaman")} ${index + 1}",
-                modifier = pageModifier.background(Bg),
+                modifier = pageModifier.background(Bg).graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen },
                 contentScale = if (vertical) ContentScale.FillWidth else ContentScale.Fit
             )
         } else if (extracted == false) {
