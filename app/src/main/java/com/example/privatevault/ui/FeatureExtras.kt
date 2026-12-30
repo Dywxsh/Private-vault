@@ -392,6 +392,7 @@ private fun DuplicatePicker(repo: VaultRepository, close: () -> Unit, changed: (
             var opened by remember(sample) { mutableStateOf<java.io.File?>(null) }
             var failed by remember(sample) { mutableStateOf(false) }
             LaunchedEffect(sample) {
+                if (sample.file.type == MediaType.VIDEO) { opened = sample.file.file; return@LaunchedEffect }
                 var temp: java.io.File? = null
                 try {
                     withContext(Dispatchers.IO) { temp = repo.open(sample.file) }
@@ -418,7 +419,7 @@ private fun DuplicatePicker(repo: VaultRepository, close: () -> Unit, changed: (
                     else if (file == null) CircularProgressIndicator()
                     else if (sample.file.type == MediaType.VIDEO) {
                         var controls by remember { mutableStateOf(true) }
-                        VideoPlayer(Uri.fromFile(file), file.path, true, controls, { controls = it }, false, {})
+                        VideoPlayer(Uri.fromFile(file), file.path, true, controls, { controls = it }, false, {}, repo to sample.file)
                     } else ZoomImage(file)
                 }
             }
