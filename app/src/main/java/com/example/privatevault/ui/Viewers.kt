@@ -156,7 +156,10 @@ fun ViewerScreen(repo: VaultRepository, files: List<VaultFile>, initialIndex: In
                     scope.launch { pager.scrollToPage(target) }
                 }
             }
-            key(f.file.absolutePath) {
+            if (f.type == MediaType.VIDEO) {
+                if (pager.currentPage == page) VideoPlayer(android.net.Uri.fromFile(f.file), f.file.absolutePath,
+                    true, controlsVisible, { controlsVisible = it }, landscape, toggleOrientation, repo to f)
+            } else key(f.file.absolutePath) {
                 // first = sudah selesai dicoba, second = file hasil dekripsi (null jika gagal)
                 val opened by produceState<Pair<Boolean, File?>>(false to null, f.file.absolutePath) {
                     value = true to withContext(Dispatchers.IO) { runCatching { repo.open(f) }.getOrNull() }
@@ -393,7 +396,8 @@ fun VideoPlayer(
     controlsVisible: Boolean,
     onControlsChange: (Boolean) -> Unit,
     landscape: Boolean,
-    onToggleOrientation: () -> Unit
+    onToggleOrientation: () -> Unit,
+    vault: Pair<VaultRepository,VaultFile>? = null
 ) {
     val ctx = LocalContext.current
     val view = LocalView.current
@@ -401,7 +405,12 @@ fun VideoPlayer(
     var playbackError by remember(uri) { mutableStateOf(false) }
     val player = remember(uri) {
         ExoPlayer.Builder(ctx).build().apply {
-            setMediaItem(MediaItem.fromUri(uri))
+            if (vault == null) setMediaItem(MediaItem.fromUri(uri))
+            else {
+                val factory = androidx.media3.datasource.DataSource.Factory { VaultVideoSource(vault.first,vault.second) }
+                setMediaSource(androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(factory)
+                    .createMediaSource(MediaItem.fromUri(uri)))
+            }
             VideoPositions.get(positionKey)?.let { seekTo(it) }
             prepare()
             playWhenReady = active
@@ -874,7 +883,18 @@ private fun CbzReaderContent(
             }
         } }, confirmButton = { CancelButton(tr("Batal")) { exportMenu = false } })
 
-    // Load the current page first, then warm a small neighborhood without blocking the reader.
+    // Keep a sequential worker independent of page changes. Visible pages can jump the queue.
+    LaunchedEffect(book) {
+        withContext(Dispatchers.IO) {
+            for (page in book.pages) {
+                if (book.dir.usableSpace < 128L * 1024 * 1024) break
+                try { book.ensureExtracted(page) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { continue }
+                kotlinx.coroutines.yield()
+            }
+        }
+    }
     LaunchedEffect(book, currentIndex) {
         withContext(Dispatchers.Default) {
             kotlinx.coroutines.delay(90)
@@ -1176,10 +1196,14 @@ private fun CbzPage(book: CbzBook, index: Int, vertical: Boolean) {
         }
     } else {
         val key = page.file.absolutePath
+        var decodeFailed by remember(key,retry) { mutableStateOf(false) }
         val bitmap by produceState<Bitmap?>(CbzCache.get(key), key, extracted, retry) {
-            if (extracted == true && value == null) value = loadCbzBitmap(page, key)
+            if (extracted == true && value == null) {
+                value = loadCbzBitmap(page, key)
+                if (value == null) decodeFailed = true
+            }
         }
-        if (extracted == false || (extracted == true && bitmap == null)) {
+        if (extracted == false || decodeFailed) {
             CbzPageError(pageModifier, index, retry = { retry++ })
         } else if (bitmap != null) {
             Image(bitmap!!.asImageBitmap(), "${tr("Halaman")} ${index + 1}", pageModifier.background(Bg),
@@ -1263,5 +1287,41 @@ private fun PdfPages(file: File, controls: Boolean, toggle: () -> Unit) {
                     enabled = pager.currentPage < total - 1) { Icon(Icons.Default.ChevronRight, tr("Selanjutnya"), tint = Color.White) }
             }
         }
+    }
+}
+
+private class VaultVideoSource(private val repo: VaultRepository, private val item: VaultFile) :
+    androidx.media3.datasource.BaseDataSource(false) {
+    private var channel: java.nio.channels.SeekableByteChannel? = null
+    private var remaining = 0L
+    override fun getUri() = android.net.Uri.fromFile(item.file)
+    override fun open(spec: androidx.media3.datasource.DataSpec): Long {
+        transferInitializing(spec)
+        try {
+            val stream = repo.videoChannel(item)
+            channel = stream
+            remaining = stream.size() - spec.position
+            if (remaining < 0) throw java.io.EOFException()
+            if (spec.length >= 0) remaining = minOf(remaining, spec.length)
+            stream.position(spec.position)
+            transferStarted(spec)
+            return remaining
+        } catch (e: Exception) {
+            channel?.close()
+            channel = null
+            throw java.io.IOException("Cannot open video",e)
+        }
+    }
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        if (remaining <= 0) return -1
+        val n = checkNotNull(channel).read(java.nio.ByteBuffer.wrap(buffer,offset,minOf(length.toLong(),remaining).toInt()))
+        if (n > 0) { remaining -= n; bytesTransferred(n) }
+        return n
+    }
+    override fun close() {
+        val old = channel ?: return
+        channel = null
+        try { old.close() } finally { transferEnded() }
     }
 }
