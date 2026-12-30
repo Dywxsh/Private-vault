@@ -89,7 +89,7 @@ fun LockScreen(pm: PinManager, onUnlocked: () -> Unit) {
     val showBio = !setup && pm.biometric && canBio
     val title = when { !setup -> tr("Masukkan PIN"); first == null -> tr("Buat PIN baru (4 digit)"); else -> tr("Ulangi PIN") }
     val hint = when {
-        !setup -> tr("Buka brankas pribadi Anda dengan aman")
+        !setup -> tr("Buka Astra Vault dengan PIN atau biometrik")
         first == null -> tr("Pilih PIN 4 digit untuk melindungi file")
         else -> tr("Masukkan kembali PIN yang baru dibuat")
     }
@@ -242,7 +242,7 @@ private val thumbnailDispatcher = Dispatchers.IO.limitedParallelism(2)
 /** Mengingat tab terakhir yang dibuka per folder, supaya tidak kembali ke "Foto" setelah menutup viewer. */
 internal object TabMemory {
     private val map = mutableMapOf<String, MediaType?>()
-    fun get(key: String): MediaType? = if (map.containsKey(key)) map[key] else MediaType.PHOTO
+    fun get(key: String): MediaType? = if (map.containsKey(key)) map[key] else null
     fun set(key: String, type: MediaType?) { map[key] = type }
 }
 
@@ -637,7 +637,7 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
         }, isRefreshing = refreshing, onRefresh = {
             if (!refreshing) { fresh = emptyList(); refreshing = true; refreshId++ }
         }, modifier = Modifier.fillMaxSize().padding(pad)) {
-        val folderWidth = (LocalConfiguration.current.screenWidthDp * .385f).dp.coerceIn(126.dp, 160.dp)
+        val folderWidth = (LocalConfiguration.current.screenWidthDp * .415f).dp.coerceIn(136.dp, 174.dp)
         val coverHeight = folderWidth * .68f
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             item(key = "cover", contentType = "cover") {
@@ -884,7 +884,7 @@ fun NameDialog(title: String, init: String, done: (String?) -> Unit) {
 @Composable
 internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, onBack: () -> Unit, onFile: (VaultFile, List<VaultFile>, Int, Int) -> Unit, onChanged: () -> Unit, initialScrollIndex: Int = 0, initialScrollOffset: Int = 0, rootFiles: Boolean = false, onHome: () -> Unit = onBack, onRootFiles: () -> Unit = onBack, onFav: () -> Unit = onBack, onSettings: () -> Unit = onBack, clipboard: List<VaultFile> = emptyList(), onClipboardChange: (List<VaultFile>) -> Unit = {}, showBottomNav: Boolean = true, catalog: VaultCatalog, requestImport: Boolean = false, onImportHandled: () -> Unit = {}) {
     val tabKey = if (rootFiles) "root" else folder?.absolutePath ?: "fav"
-    var tab by remember { mutableStateOf(TabMemory.get(tabKey)) }
+    var tab by remember(tabKey) { mutableStateOf(TabMemory.get(tabKey)) }
     val sel = remember { mutableStateListOf<VaultFile>() }
     var keepSelection by remember { mutableStateOf(false) }
     val selecting = keepSelection || sel.isNotEmpty()
