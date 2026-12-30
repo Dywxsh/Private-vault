@@ -1300,6 +1300,8 @@ private class VaultVideoSource(private val repo: VaultRepository, private val it
         try {
             val stream = repo.videoChannel(item)
             channel = stream
+            // Tink resolves the key on first read. Seek back to the requested byte below.
+            if (stream.read(java.nio.ByteBuffer.allocate(1)) != 1) throw java.io.EOFException()
             remaining = stream.size() - spec.position
             if (remaining < 0) throw java.io.EOFException()
             if (spec.length >= 0) remaining = minOf(remaining, spec.length)
