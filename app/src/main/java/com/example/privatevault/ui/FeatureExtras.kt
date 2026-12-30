@@ -50,40 +50,8 @@ internal fun SupportLinks() {
     }
     if (open) VaultDialog({ open = false }, title = { Text(tr("Dukungan & tips")) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            var channel by remember { mutableStateOf<String?>(null) }
-            LaunchedEffect(Unit) {
-                channel = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val connection = java.net.URL("https://astravaultapp.pages.dev/channel.json").openConnection() as java.net.HttpURLConnection
-                        try {
-                            connection.instanceFollowRedirects = false
-                            connection.connectTimeout = 5000
-                            connection.readTimeout = 5000
-                            connection.useCaches = false
-                            require(connection.responseCode == 200)
-                            val data = CharArray(512)
-                            val n = connection.inputStream.bufferedReader().use { var count = 0; while (count < data.size) { val r = it.read(data,count,data.size-count); if (r < 0) break; count += r }; count }
-                            require(n in 1 until data.size)
-                            org.json.JSONObject(String(data,0,n)).getString("url")
-                                .takeIf { Regex("https://whatsapp[.]com/channel/[A-Za-z0-9_-]{8,100}").matches(it) }
-                        } finally { connection.disconnect() }
-                    }.getOrNull()
-                }
-            }
-            Button(
-                onClick = { visit("https://sociabuzz.com/dywxsh/tribe") },
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.large,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFAD315F), contentColor = Color.White)
-            ) {
-                Icon(Icons.Default.Favorite, null)
-                Spacer(Modifier.width(10.dp))
-                Text(tr("Dukung Astra Vault"), fontWeight = FontWeight.Bold)
-            }
+            ActionRow(Icons.Default.Favorite, tr("Dukung Astra Vault")) { visit("https://sociabuzz.com/dywxsh") }
             ActionRow(Icons.Default.MenuBook, tr("Panduan fitur & tips")) { open = false; guide = true }
-            ActionRow(Icons.Default.Forum, tr("Bergabung ke saluran")) {
-                channel?.let { visit(it) } ?: android.widget.Toast.makeText(ctx,tr("Saluran belum tersedia"),0).show()
-            }
             ActionRow(Icons.Default.Language, tr("Situs resmi Astra Vault")) { visit("https://astravaultapp.pages.dev/#atas") }
             ActionRow(Icons.Default.HelpOutline, tr("Bantuan · FAQ")) { visit("https://astravaultapp.pages.dev/hubungi") }
         }
@@ -307,33 +275,43 @@ private suspend fun groupedCopies(samples: List<Sample>): List<DuplicateGroup> {
 @Composable
 private fun DuplicatePicker(repo: VaultRepository, close: () -> Unit, changed: () -> Unit) {
     var status by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<DuplicateGroup>>(emptyList()) }
+    var groups by remember { mutableStateOf<List<DuplicateGroup>>(emptyList()) }
+    var scanning by remember { mutableStateOf(true) }
+    var mode by remember { mutableIntStateOf(-1) }
+    var progress by remember { mutableIntStateOf(0) }
+    val results = remember(groups,mode) {
+        groups.filter { mode == 2 || it.entries.first().file.type == (if (mode == 0) MediaType.PHOTO else MediaType.VIDEO) }
+    }
+    val counts = remember(groups) {
+        val candidates = groups.filter { it.rank >= 2 }
+        val photos = candidates.count { it.entries.first().file.type == MediaType.PHOTO }
+        listOf(photos, candidates.size - photos, candidates.size)
+    }
     var target by remember { mutableStateOf<List<Sample>?>(null) }
-    val selected = remember { mutableStateListOf<Sample>() }
-    val counts by produceState<List<Int>?>(null, repo) {
-        value = withContext(Dispatchers.IO) {
-            val all = repo.allFiles()
-            val photos = all.count { it.type == MediaType.PHOTO }
-            val videos = all.count { it.type == MediaType.VIDEO }
-            listOf(photos,videos,photos+videos)
+    val selected = remember { mutableStateMapOf<Sample,Boolean>() }
+    fun choose(category: Int) {
+        mode = category
+        selected.clear()
+        for (group in groups) {
+            val photo = group.entries.first().file.type == MediaType.PHOTO
+            if (group.rank >= 2 && (category == 2 || (category == 0) == photo))
+                group.entries.drop(1).forEach { selected[it] = true }
         }
     }
     fun toggle(sample: Sample) {
         val group = results.firstOrNull { sample in it.entries } ?: return
-        if (!selected.remove(sample)) {
-            if (group.entries.any { it != sample && it !in selected }) selected.add(sample)
+        if (selected.remove(sample) == null) {
+            if (group.entries.any { it != sample && it !in selected }) selected[sample] = true
             else status = tr("Sisakan satu file per grup")
         }
     }
     var preview by remember { mutableStateOf<Sample?>(null) }
-    var mode by remember { mutableIntStateOf(-1) }
     var deleting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(mode) {
-        if (mode < 0) return@LaunchedEffect
+    LaunchedEffect(repo) {
         try {
             val files = withContext(Dispatchers.IO) { repo.allFiles().filter {
-                (mode != 1 && it.type == MediaType.PHOTO) || (mode != 0 && it.type == MediaType.VIDEO)
+                it.type == MediaType.PHOTO || it.type == MediaType.VIDEO
             } }
             val known = mutableListOf<Sample>()
             var skipped = 0
@@ -355,31 +333,43 @@ private fun DuplicatePicker(repo: VaultRepository, close: () -> Unit, changed: (
                     } finally { edits.apply() }
                 }
             }
-            results = withContext(Dispatchers.Default) { groupedCopies(known) }
+            groups = withContext(Dispatchers.Default) {
+                val root = repo.rootFolder()
+                val priority = compareBy<Sample> { it.file.file.parentFile == root }
+                    .thenByDescending { it.bytes }.thenBy { it.modified }.thenBy { it.file.file.path }
+                groupedCopies(known).map { it.copy(entries = it.entries.sortedWith(priority)) }
+            }
             status = if (skipped == 0) "" else "${tr("Dilewati")} $skipped"
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { status = tr("Gagal membaca file") }
+        finally { scanning = false }
     }
     val ctx = LocalContext.current
     fun bytes(n: Long) = android.text.format.Formatter.formatShortFileSize(ctx,n)
     VaultDialog({ if (!deleting) close() }, {
-        if (selected.isNotEmpty()) Button({ target = selected.toList() },enabled = !deleting) {
+        if (selected.isNotEmpty()) Button({ target = selected.keys.toList() },enabled = !deleting) {
             Icon(Icons.Default.DeleteOutline,null)
-            Text(tr("Hapus") + " ${selected.size} · " + bytes(selected.sumOf { it.bytes }))
+            Text(tr("Hapus") + " ${selected.size} · " + bytes(selected.keys.sumOf { it.bytes }))
         } else TextButton(close) { Text(tr("Tutup")) }
     }, dismissButton = if (selected.isEmpty()) null else ({ TextButton({ selected.clear() },enabled = !deleting) { Text(tr("Batal")) } }),
         title = { Text(tr("Cari file duplikat")) }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (status.isNotEmpty()) Text(status)
                 if (mode == -1) {
+                    Text(tr("Grup duplikat"), color = Muted)
+                    if (scanning) LinearProgressIndicator(Modifier.fillMaxWidth())
                     listOf("Foto","Video","Semua").forEachIndexed { i,label ->
                         Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(Card2)
-                            .clickable { mode = i }.padding(16.dp),verticalAlignment = Alignment.CenterVertically) {
+                            .clickable(enabled = !scanning) { choose(i) }.padding(16.dp),verticalAlignment = Alignment.CenterVertically) {
                             Text(tr(label),Modifier.weight(1f),fontWeight = FontWeight.SemiBold)
-                            Text(counts?.get(i)?.toString() ?: "…",color = Accent)
+                            Text(if (scanning) "…" else counts[i].toString(),color = Accent)
                         }
                     }
                 } else {
-                    if (status.isNotEmpty()) Text(status)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton({ mode = -1; selected.clear() }, enabled = !deleting) { Text(tr("Kembali")) }
+                        Text("${tr("Grup duplikat")} · ${counts[mode]}", fontSize = 13.sp)
+                    }
                     if (results.isEmpty() && status.isEmpty()) Text(tr("Tidak ada duplikat"))
                     LazyColumn(Modifier.heightIn(max = 440.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(results) { group ->
@@ -388,8 +378,8 @@ private fun DuplicatePicker(repo: VaultRepository, close: () -> Unit, changed: (
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("${group.entries.size} · "+tr(label), Modifier.weight(1f), fontWeight = FontWeight.Bold)
                                     TextButton({
-                                        if (group.entries.any { it in selected }) selected.removeAll(group.entries.toSet())
-                                        else selected.addAll(group.entries.drop(1))
+                                        if (group.entries.any { it in selected }) group.entries.forEach { selected.remove(it) }
+                                        else group.entries.drop(1).forEach { selected[it] = true }
                                     }) { Text(tr(if (group.entries.any { it in selected }) "Batal" else "Pilih grup")) }
                                 }
                                 androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -398,6 +388,10 @@ private fun DuplicatePicker(repo: VaultRepository, close: () -> Unit, changed: (
                                             Thumb(repo,sample.file,Modifier.fillMaxSize(),onLongClick = { toggle(sample) }) { preview = sample }
                                             Text(bytes(sample.bytes),color = Color.White,fontSize = 11.sp,
                                                 modifier = Modifier.align(Alignment.BottomStart).padding(5.dp).background(Color.Black.copy(.66f),CircleShape).padding(5.dp))
+                                            if (sample == group.entries.first() && sample !in selected) {
+                                                Text(tr("Disimpan"),color = Color.White, fontSize = 11.sp,
+                                                    modifier = Modifier.align(Alignment.TopStart).background(Color(0xE025568C),CircleShape).padding(5.dp))
+                                            }
                                             Checkbox(sample in selected,{ toggle(sample) },Modifier.align(Alignment.TopEnd).background(Color.Black.copy(.35f),CircleShape),
                                                 colors = CheckboxDefaults.colors(uncheckedColor = Color.White))
                                         }
@@ -452,24 +446,37 @@ private fun DuplicatePicker(repo: VaultRepository, close: () -> Unit, changed: (
     target?.let { batch ->
         VaultDialog({ if (!deleting) target = null }, {
             TextButton(enabled = !deleting,onClick = {
+                progress = 0
                 deleting = true
                 scope.launch {
                     val removed = withContext(Dispatchers.IO) {
                         fun intact(s: Sample) = s.file.file.isFile && s.file.file.length() == s.bytes &&
                             s.file.file.lastModified() == s.modified
-                        batch.filter { item -> runCatching {
-                            val group = results.first { item in it.entries }
-                            intact(item) && group.entries.any { it !in batch && intact(it) } && repo.delete(item.file)
-                        }.getOrDefault(false) }.toSet()
+                        val requested = batch.toHashSet()
+                        val safe = results.filter { group ->
+                            group.entries.any { it in requested } &&
+                                group.entries.any { it !in requested && intact(it) }
+                        }.flatMap { it.entries }.toHashSet()
+                        batch.filterIndexed { index, item ->
+                            val ok = runCatching { item in safe && intact(item) && repo.delete(item.file) }.getOrDefault(false)
+                            progress = (index + 1) * 100 / batch.size
+                            ok
+                        }.toSet()
                     }
-                    results = results.map { it.copy(entries = it.entries.filterNot(removed::contains)) }.filter { it.entries.size > 1 }
+                    groups = groups.map { it.copy(entries = it.entries.filterNot(removed::contains)) }.filter { it.entries.size > 1 }
                     selected.clear()
                     status = if (removed.size == batch.size) "" else tr("Sebagian file tidak dapat dihapus")
                     if (removed.isNotEmpty()) changed()
                     deleting = false
                     target = null
                 }
-            }) { Text(tr("Hapus")) }
+            }) {
+                if (deleting) {
+                    CircularProgressIndicator(Modifier.size(18.dp),strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("$progress%")
+                } else Text(tr("Hapus"))
+            }
         }, dismissButton = { TextButton({ target = null }, enabled = !deleting) { Text(tr("Batal")) } },
             title = { Text(tr("Pindahkan ke Sampah?")) }, text = {
                 Text("${batch.size} file · " + bytes(batch.sumOf { it.bytes }) + "\n" +
