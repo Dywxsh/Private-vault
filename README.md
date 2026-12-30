@@ -33,7 +33,7 @@ Dikembangkan oleh **Dywxsh**, Astra Vault menyimpan media terenkripsi di perangk
 | **Utama & Favorit** | Tampilan awal menampilkan **Semua**. Tekan lama file untuk mulai memilih. Ketuk **Pilih semua** lagi untuk mengosongkan pilihan sambil tetap dalam mode seleksi. |
 | **Kelola tag** | Pilih beberapa foto sekaligus, lalu tambahkan tag seperti `pantai`. Pencarian memakai tag yang kamu berikan tanpa menganalisis gambar. |
 | **Pembaca komik** | Pilih **Geser** atau **Gulir**, gunakan penggeser halaman di bawah, lalu ketuk ikon unduh untuk menyimpan satu atau semua halaman. |
-| **Cari file duplikat** | Pilih Foto, Video, atau Semua. Geser kelompok ke samping dan ketuk thumbnail untuk memeriksa nama serta folder. Centang file yang ingin dipindah ke Sampah. Sisakan satu file dalam setiap kelompok. |
+| **Cari file duplikat** | Pilih Foto, Video, atau Semua. Geser kelompok ke samping dan ketuk thumbnail untuk memeriksa nama serta folder. Angka menunjukkan jumlah grup. Hapus centang pada salinan yang ingin disimpan sebelum mengonfirmasi pemindahan ke Sampah. |
 | **Penyimpanan internal** | Lingkaran menampilkan total ruang yang dipakai. Batang menunjukkan data lainnya (biru muda), Astra Vault (biru tua), dan ruang kosong (abu-abu). |
 | **Sampah** | Tekan lama satu file, lalu ketuk **Pilih semua** untuk memulihkan atau menghapus banyak file. Ketuk lagi untuk mengosongkan pilihan tanpa keluar dari mode seleksi. |
 | **Pengaturan** | Kelola keamanan, cadangan, berbagi, dan pembaruan. **Bahasa** berada di atas nomor versi. |
@@ -50,7 +50,7 @@ Di **Pengaturan**, tombol **ⓘ** berada di atas sisi kanan kartu **Buat Backup*
 
 **Video dan animasi** — Pilih potongan video hingga 8 detik dengan pegangan kuning. Atur zoom, posisi, dan kecerahan sebelum menyimpan. GIF dan WebP animasi didukung hingga 24 MB pada perangkat yang kompatibel.
 
-**Berkas mirip** — Durasi sama atau tampilan serupa belum menjamin isi berkas sama. Tinjau pilihan sebelum menghapus. Pencarian duplikat berjalan di perangkat.
+**Berkas mirip** — Durasi sama atau tampilan serupa belum menjamin isi berkas sama. Tinjau pilihan sebelum menghapus. Pencarian hanya memeriksa foto dan video di perangkat. Isi komik tidak dipindai. Dalam setiap grup identik atau mirip, Astra Vault mengutamakan satu file di folder untuk dipertahankan. Jika beberapa file ada di folder, prioritas berikutnya adalah ukuran terbesar lalu tanggal terlama. Video yang hanya cocok durasinya perlu dipilih manual.
 
 Jika aplikasi tidak bisa membaca foto lama setelah pembaruan, pilih ulang foto lewat ikon pensil. Latar kartu tidak termasuk dalam cadangan `.dhikabak`.
 
@@ -163,7 +163,7 @@ Laporan mencakup versi aplikasi, produsen dan model, SDK Android, RAM, ABI, jeni
 
 ## Dukungan & tips
 
-Buka **Pengaturan → Dukungan & tips** untuk panduan, [FAQ](https://astravaultapp.pages.dev/hubungi), dukungan dan saluran WhatsApp. Saat menu dibuka, aplikasi membaca [channel.json](https://astravaultapp.pages.dev/channel.json). Pengelola dapat mengganti nilai `url` di `dist/channel.json` pada repositori website dengan URL resmi `https://whatsapp.com/channel/…`. Nilai kosong menandakan saluran belum tersedia.
+Buka **Pengaturan → Dukungan & tips** untuk [mendukung Astra Vault](https://sociabuzz.com/dywxsh), membaca panduan fitur, mengunjungi situs resmi, atau melihat [FAQ](https://astravaultapp.pages.dev/hubungi).
 
 
 Laporkan masalah melalui [Issues](https://github.com/Dywxsh/Private-vault/issues) dengan versi aplikasi, versi Android, langkah untuk mengulang masalah, dan hasil yang terlihat. Jangan lampirkan PIN, kata sandi atau file pribadi. Untuk laporan privat, ikuti [panduan keamanan Astra Vault](https://astravaultapp.pages.dev/keamanan).
