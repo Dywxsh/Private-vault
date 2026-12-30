@@ -161,8 +161,9 @@ class MainActivity : FragmentActivity() {
                         LaunchedEffect(movie) {
                             if (movie == null) kotlinx.coroutines.delay(700)
                             else {
-                                kotlinx.coroutines.delay(1270)
-                                reveal.animateTo(1f,androidx.compose.animation.core.tween(1480))
+                                val duration = movie!!.duration().coerceAtLeast(1)
+                                kotlinx.coroutines.delay(duration * 46L / 100)
+                                reveal.animateTo(1f,androidx.compose.animation.core.tween(duration * 54 / 100))
                             }
                             intro = false
                         }
@@ -170,7 +171,7 @@ class MainActivity : FragmentActivity() {
                             if (reveal.value > 0f) {
                                 Box(Modifier.fillMaxSize().blur((18f*(1f-reveal.value)).dp)
                                     .graphicsLayer { alpha = reveal.value }) {
-                                    LockScreen(pm) { locked = false }
+                                    LockScreen(pm, interactive = false) {}
                                 }
                             }
                             movie?.let { clip ->
@@ -180,13 +181,13 @@ class MainActivity : FragmentActivity() {
                                         init { setLayerType(LAYER_TYPE_SOFTWARE,null) }
                                         override fun onDraw(canvas: android.graphics.Canvas) {
                                             val t = (android.os.SystemClock.uptimeMillis()-epoch).toInt()
-                                            clip.setTime(t.coerceAtMost(clip.duration()-1))
+                                            clip.setTime(t.coerceAtMost((clip.duration()-1).coerceAtLeast(0)))
                                             canvas.scale(width.toFloat()/clip.width(),height.toFloat()/clip.height())
                                             clip.draw(canvas,0f,0f)
                                             if (t < clip.duration()) postInvalidateOnAnimation()
                                         }
                                     }
-                                },modifier = Modifier.fillMaxWidth().aspectRatio(1f).graphicsLayer {
+                                },modifier = Modifier.fillMaxWidth(.9f).aspectRatio(1f).graphicsLayer {
                                     alpha = (1f-reveal.value*reveal.value)
                                 })
                             }
