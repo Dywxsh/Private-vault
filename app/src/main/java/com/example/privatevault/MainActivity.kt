@@ -1,6 +1,11 @@
 package com.example.privatevault
 
 import android.os.Bundle
+import androidx.compose.ui.draw.blur
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
@@ -46,6 +51,7 @@ sealed interface Screen {
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FailureReport.install(applicationContext)
         loadLanguage(this)
         // Blokir screenshot & thumbnail di recent apps
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
@@ -140,41 +146,54 @@ class MainActivity : FragmentActivity() {
                 var intro by androidx.compose.runtime.saveable.rememberSaveable {
                     mutableStateOf(android.animation.ValueAnimator.areAnimatorsEnabled())
                 }
-                if (locked && intro) {
-                    val rise = remember { androidx.compose.animation.core.Animatable(0f) }
-                    LaunchedEffect(Unit) {
-                        rise.animateTo(1f, androidx.compose.animation.core.tween(
-                            durationMillis = 1450, easing = androidx.compose.animation.core.LinearEasing))
-                        kotlinx.coroutines.delay(150)
-                        intro = false
-                    }
-                    Box(Modifier.fillMaxSize().background(Bg), contentAlignment = Alignment.Center) {
-                        androidx.compose.foundation.Canvas(Modifier.size(134.dp, 12.dp).offset(y = 68.dp)) {
-                            val lift = kotlin.math.sin(rise.value * 3.141593f)
-                            drawOval(androidx.compose.ui.graphics.Brush.radialGradient(
-                                listOf(Color.Black.copy(alpha = .24f - .12f * lift), Color.Transparent),
-                                radius = size.width / 2f))
+                if (locked) {
+                    if (intro) {
+                        val reveal = remember { androidx.compose.animation.core.Animatable(0f) }
+                        val movie by produceState<android.graphics.Movie?>(null) {
+                            value = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val encoded = resources.openRawResource(R.raw.intro).use { it.readBytes() }
+                                    val bytes = android.util.Base64.decode(encoded,android.util.Base64.DEFAULT)
+                                    android.graphics.Movie.decodeByteArray(bytes,0,bytes.size)
+                                }.getOrNull()
+                            }
                         }
-                        androidx.compose.foundation.Image(
-                            androidx.compose.ui.res.painterResource(R.drawable.vault_mark), "Astra Vault",
-                            Modifier.size(142.dp).graphicsLayer {
-                                // Reference: low profile, rise, edge-on turn, settle front-facing.
-                                val t = rise.value
-                                fun phase(from: Float, to: Float): Float {
-                                    val f = ((t - from) / (to - from)).coerceIn(0f, 1f)
-                                    return f * f * (3f - 2f * f)
+                        LaunchedEffect(movie) {
+                            if (movie == null) kotlinx.coroutines.delay(700)
+                            else {
+                                kotlinx.coroutines.delay(1270)
+                                reveal.animateTo(1f,androidx.compose.animation.core.tween(1480))
+                            }
+                            intro = false
+                        }
+                        Box(Modifier.fillMaxSize().background(Bg),contentAlignment = Alignment.Center) {
+                            if (reveal.value > 0f) {
+                                Box(Modifier.fillMaxSize().blur((18f*(1f-reveal.value)).dp)
+                                    .graphicsLayer { alpha = reveal.value }) {
+                                    LockScreen(pm) { locked = false }
                                 }
-                                val up = phase(.13f, .62f)
-                                val turn = phase(.37f, .91f)
-                                cameraDistance = 22f * density
-                                rotationX = -65f * (1f - up)
-                                rotationY = 180f * turn
-                                translationY = (27f * (1f - up) - 10f * kotlin.math.sin(turn * 3.141593f)) * density
-                            })
-                    }
-                } else if (locked) {
-                    LockScreen(pm) { locked = false }
+                            }
+                            movie?.let { clip ->
+                                androidx.compose.ui.viewinterop.AndroidView(factory = { ctx ->
+                                    object : android.view.View(ctx) {
+                                        val epoch = android.os.SystemClock.uptimeMillis()
+                                        init { setLayerType(LAYER_TYPE_SOFTWARE,null) }
+                                        override fun onDraw(canvas: android.graphics.Canvas) {
+                                            val t = (android.os.SystemClock.uptimeMillis()-epoch).toInt()
+                                            clip.setTime(t.coerceAtMost(clip.duration()-1))
+                                            canvas.scale(width.toFloat()/clip.width(),height.toFloat()/clip.height())
+                                            clip.draw(canvas,0f,0f)
+                                            if (t < clip.duration()) postInvalidateOnAnimation()
+                                        }
+                                    }
+                                },modifier = Modifier.fillMaxWidth().aspectRatio(1f).graphicsLayer {
+                                    alpha = (1f-reveal.value*reveal.value)
+                                })
+                            }
+                        }
+                    } else LockScreen(pm) { locked = false }
                 } else {
+                    PendingReport()
                     val catalog = remember(repo, version) { VaultCatalog() }
                     val homeScroll = androidx.compose.foundation.lazy.rememberLazyListState()
                     val stripScroll = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -258,6 +277,7 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FailureReport.install(applicationContext)
         loadLanguage(this)
         nightMode = getSharedPreferences("appearance", 0).getBoolean("dark", false)
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -459,4 +479,84 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
             }
         }
     }
+}
+
+// Only the newest sanitized stack is retained, outside Android backup.
+private object FailureReport {
+    private var installed = false
+    private fun file(ctx: android.content.Context) = java.io.File(ctx.noBackupFilesDir,"last-failure.json")
+    @Synchronized fun install(ctx: android.content.Context) {
+        if (installed) return
+        val previous = Thread.getDefaultUncaughtExceptionHandler() ?: return
+        installed = true
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try { record(ctx,error) } finally { previous.uncaughtException(thread,error) }
+        }
+    }
+    fun record(ctx: android.content.Context, error: Throwable) {
+        runCatching {
+            val cause = generateSequence(error) { it.cause }.take(6).last()
+            val trace = cause.stackTrace.take(22).joinToString("\n") {
+                "${it.className}.${it.methodName}:${it.lineNumber}"
+            }
+            val mem = android.app.ActivityManager.MemoryInfo()
+            ctx.getSystemService(android.app.ActivityManager::class.java)?.getMemoryInfo(mem)
+            val data = org.json.JSONObject().put("version",ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName)
+                .put("device", "${Build.MANUFACTURER} ${Build.MODEL}".take(100))
+                .put("sdk",Build.VERSION.SDK_INT).put("ramMB",mem.totalMem/1048576)
+                .put("abi",Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown")
+                .put("error",cause.javaClass.name.take(180)).put("trace",trace.take(3000))
+            file(ctx).writeText(data.toString())
+        }
+    }
+    fun read(ctx: android.content.Context) = runCatching {
+        val f = file(ctx)
+        if (f.isFile && f.length() in 1..8192 && System.currentTimeMillis()-f.lastModified() < 7*86400000L)
+            f.readText().also { org.json.JSONObject(it) }
+        else { f.delete(); null }
+    }.getOrNull()
+    fun discard(ctx: android.content.Context) { file(ctx).delete() }
+
+    fun send(data: String): Boolean = runCatching {
+        val http = java.net.URL("https://astravaultapp.pages.dev/api/crash").openConnection() as java.net.HttpURLConnection
+        try {
+            http.instanceFollowRedirects = false
+            http.connectTimeout = 7000
+            http.readTimeout = 10000
+            http.requestMethod = "POST"
+            http.setRequestProperty("Content-Type","application/json")
+            http.doOutput = true
+            http.outputStream.use { it.write(data.toByteArray()) }
+            http.responseCode == 201 && http.getHeaderField("X-Astra-Report") == "stored"
+        } finally { http.disconnect() }
+    }.getOrDefault(false)
+}
+
+@Composable
+private fun PendingReport() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    var pending by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { pending = withContext(Dispatchers.IO) { FailureReport.read(ctx) } }
+    val data = pending ?: return
+    fun discard() { if (!busy) { FailureReport.discard(ctx); pending = null } }
+    AlertDialog(onDismissRequest = { discard() }, title = { Text("Laporkan masalah?") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text("Astra Vault mengalami masalah. Jika kamu setuju, data berikut dikirim secara privat ke pengembang lewat Cloudflare. Tanpa isi brankas atau PIN.")
+            Text(org.json.JSONObject(data).toString(2).replace("\\n","\n"),style = MaterialTheme.typography.bodySmall)
+            TextButton({ ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://astravaultapp.pages.dev/privasi")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Kebijakan privasi") }
+            if (failed) Text("Belum terkirim. Coba lagi nanti atau hapus laporan.")
+        } },
+        dismissButton = { TextButton({ discard() },enabled = !busy) { Text("Hapus laporan") } },
+        confirmButton = { TextButton(enabled = !busy,onClick = {
+            busy = true
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { FailureReport.send(data) }
+                busy = false
+                failed = !ok
+                if (ok) { discard(); Toast.makeText(ctx,"Laporan terkirim",Toast.LENGTH_SHORT).show() }
+            }
+        }) { Text(if (busy) "Mengirim…" else "Kirim laporan") } })
 }
