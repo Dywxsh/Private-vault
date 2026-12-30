@@ -8,7 +8,7 @@
     <img src="https://img.shields.io/badge/Enkripsi-AES--256-65F4C4?style=flat-square&amp;labelColor=102538" alt="Enkripsi AES-256">
   </p>
   <a href="https://github.com/Dywxsh/Private-vault/releases/latest"><img src="https://img.shields.io/badge/Unduh_APK_Terbaru-65F4C4?style=for-the-badge&amp;logo=android&amp;logoColor=091522" alt="Unduh APK terbaru"></a>
-  <p><a href="https://astravaultapp.pages.dev/">Situs resmi</a> · <a href="#panduan-menu">Panduan</a> · <a href="#pemasangan-dan-pembaruan">Instalasi</a> · <a href="#dukungan">Dukungan</a></p>
+  <p><a href="https://astravaultapp.pages.dev/">Situs resmi</a> · <a href="#panduan-menu">Panduan</a> · <a href="#pemasangan-dan-pembaruan">Instalasi</a> · <a href="#dukungan--tips">Dukungan</a></p>
 </div>
 
 ## Tentang proyek
@@ -30,9 +30,11 @@ Dikembangkan oleh **Dywxsh**, Astra Vault menyimpan media terenkripsi di perangk
 | **Beranda** | Cari file, tag, atau folder. Buka **Favorit** di bawah kartu atau saring **Media terbaru** menurut jenis file. |
 | **Nama serupa** | Di pencarian Beranda, aktifkan **Nama serupa** tanpa kata kunci untuk melihat semua kelompok. Misalnya, `foto.jpg`, `foto_1.jpg` dan `foto (2).jpg` dikelompokkan menurut nama dan ekstensi. Periksa folder asal dan isi sebelum menghapus file. |
 | **Folder saya** | Ketuk **Lihat semua**. Geser sedikit ke kanan untuk mengganti nama atau menghapus folder. Tekan lama untuk memilih beberapa folder. |
-| **Utama & Favorit** | Tekan lama file untuk mulai memilih. Ketuk **Pilih semua** lagi untuk mengosongkan pilihan sambil tetap dalam mode seleksi. |
+| **Utama & Favorit** | Tampilan awal menampilkan **Semua**. Tekan lama file untuk mulai memilih. Ketuk **Pilih semua** lagi untuk mengosongkan pilihan sambil tetap dalam mode seleksi. |
 | **Kelola tag** | Pilih beberapa foto sekaligus, lalu tambahkan tag seperti `pantai`. Pencarian memakai tag yang kamu berikan tanpa menganalisis gambar. |
 | **Pembaca komik** | Pilih **Geser** atau **Gulir**, gunakan penggeser halaman di bawah, lalu ketuk ikon unduh untuk menyimpan satu atau semua halaman. |
+| **Cari file duplikat** | Pilih Foto, Video, atau Semua. Geser kelompok ke samping dan ketuk thumbnail untuk memeriksa nama serta folder. Centang file yang ingin dipindah ke Sampah. Sisakan satu file dalam setiap kelompok. |
+| **Penyimpanan internal** | Lingkaran menampilkan total ruang yang dipakai. Batang menunjukkan data lainnya (biru muda), Astra Vault (biru tua), dan ruang kosong (abu-abu). |
 | **Sampah** | Tekan lama satu file, lalu ketuk **Pilih semua** untuk memulihkan atau menghapus banyak file. Ketuk lagi untuk mengosongkan pilihan tanpa keluar dari mode seleksi. |
 | **Pengaturan** | Kelola keamanan, cadangan, berbagi, dan pembaruan. **Bahasa** berada di atas nomor versi. |
 
@@ -45,6 +47,10 @@ Di **Pengaturan**, tombol **ⓘ** berada di atas sisi kanan kartu **Buat Backup*
 **Mengganti bahasa** — Buka **Pengaturan → Bahasa**, pilih bahasa Indonesia, Inggris, Spanyol, Jerman, Mandarin sederhana, atau Jepang, lalu ketuk **Simpan** dalam bahasa yang dipilih. Pilihan ini tetap berlaku saat aplikasi dibuka kembali. Nama file, folder, dan tag tetap seperti yang kamu buat. Catatan rilis mengikuti bahasa penulisnya.
 
 **Mengganti latar kartu** — Ketuk ikon pensil pada kartu **Brankas saya**, geser atau cubit foto untuk mengatur bagian yang terlihat, lalu simpan. Ikon palet mengatur warna tulisan. Astra Vault menyimpan salinan gambar terenkripsi di perangkat agar latar tetap muncul meskipun foto asli dipindahkan.
+
+**Video dan animasi** — Pilih potongan video hingga 8 detik dengan pegangan kuning. Atur zoom, posisi, dan kecerahan sebelum menyimpan. GIF dan WebP animasi didukung hingga 24 MB pada perangkat yang kompatibel.
+
+**Berkas mirip** — Durasi sama atau tampilan serupa belum menjamin isi berkas sama. Tinjau pilihan sebelum menghapus. Pencarian duplikat berjalan di perangkat.
 
 Jika aplikasi tidak bisa membaca foto lama setelah pembaruan, pilih ulang foto lewat ikon pensil. Latar kartu tidak termasuk dalam cadangan `.dhikabak`.
 
@@ -153,7 +159,7 @@ Kotlin dan Jetpack Compose membentuk antarmuka Android. Media3 menangani video, 
 
 Jika aplikasi berhenti karena exception yang tidak tertangani, periksa laporan setelah membuka brankas. Pilih **Hapus laporan** atau **Kirim laporan**. Hanya laporan terakhir disimpan lokal, hingga pemeriksaan pertama setelah tujuh hari. Laporan dikirim lewat HTTPS ke Cloudflare Pages Functions dan disimpan secara privat di D1. Laporan yang lebih lama dari 30 hari dihapus pada pengiriman berikutnya.
 
-Laporan mencakup versi aplikasi, produsen dan model, SDK Android, RAM, ABI, jenis exception serta jejak kode dengan nomor baris jika tersedia. Pesan exception, nama file, isi brankas, PIN dan ID unik perangkat tidak disertakan. Cloudflare memproses informasi koneksi termasuk IP. Lihat [kebijakan privasi](https://astravaultapp.pages.dev/privasi). Gunakan mapping R8 dari build yang sama untuk membaca jejak rilis.
+Laporan mencakup versi aplikasi, produsen dan model, SDK Android, RAM, ABI, jenis exception serta jejak kode dengan nomor baris jika tersedia. Pesan exception, nama file, isi brankas, PIN dan ID unik perangkat tidak disertakan. Cloudflare memproses informasi koneksi termasuk IP. Lihat [kebijakan privasi](https://astravaultapp.pages.dev/privasi). Gunakan mapping R8 dari build yang sama untuk membaca jejak rilis. Simpan artefak `r8-mapping-<versi>-<kode>` dari GitHub Actions sebelum masa simpannya habis.
 
 ## Dukungan & tips
 
