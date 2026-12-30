@@ -26,6 +26,7 @@ class CbzPageInfo(val name: String, val file: File, width: Int, height: Int, ani
     var extracted by mutableStateOf(false)
         private set
     internal val extractionLock = Mutex()
+    internal val decodeLock = Mutex()
 
     val ratio: Float get() = if (width > 0 && height > 0) width.toFloat() / height else 0.7f
 
