@@ -765,13 +765,13 @@ fun CbzReader(
     when {
         ready != null && ready.pages.isNotEmpty() ->
             CbzReaderContent(input, displayName, ready, previous, next, verticalMode, setVertical, locked, toggleLock, fullscreen, onInteraction, controlsVisible, onToggleControls, onSetCover)
-        finished -> Box(Modifier.fillMaxSize().background(Bg), Alignment.Center) {
-            Text(tr("Arsip tidak berisi gambar, rusak, atau terkunci"), color = Accent)
+        finished -> Box(Modifier.fillMaxSize().background(Color(0xFF090C12)), Alignment.Center) {
+            Text(tr("Arsip tidak berisi gambar, rusak, atau terkunci"), color = Color(0xFFB8DAFF))
         }
-        else -> Box(Modifier.fillMaxSize().background(Bg), Alignment.Center) {
+        else -> Box(Modifier.fillMaxSize().background(Color(0xFF090C12)), Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircularProgressIndicator(color = Accent)
-                Text(tr("Membuka komik…"), color = Accent, fontSize = 13.sp)
+                CircularProgressIndicator(color = Color(0xFFB8DAFF))
+                Text(tr("Membuka komik…"), color = Color(0xFFB8DAFF), fontSize = 13.sp)
             }
         }
     }
@@ -939,7 +939,7 @@ private fun CbzReaderContent(
         Box(Modifier.fillMaxSize(), Alignment.Center) { Text(tr("Arsip tidak berisi gambar, rusak, atau terkunci"), color = Color.White) }
         return
     }
-    Box(Modifier.fillMaxSize().background(Bg)) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF090C12))) {
         Box(Modifier.fillMaxSize().cbzZoom(zoom, zoomed, onTap = onToggleControls, onInteraction = onInteraction)) {
         if (verticalMode) {
             // Saat diperbesar, konten terpotong di bagian bawah; tambah ruang agar halaman terakhir tetap bisa dibaca.
@@ -1186,7 +1186,7 @@ private fun CbzPage(book: CbzBook, index: Int, vertical: Boolean) {
                 model = request,
                 imageLoader = ViewerImages.loader(context),
                 contentDescription = "${tr("Halaman")} ${index + 1}",
-                modifier = pageModifier.background(Bg).graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen },
+                modifier = pageModifier.background(Color(0xFF090C12)).graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen },
                 contentScale = if (vertical) ContentScale.FillWidth else ContentScale.Fit
             )
         } else if (extracted == false) {
@@ -1206,7 +1206,7 @@ private fun CbzPage(book: CbzBook, index: Int, vertical: Boolean) {
         if (extracted == false || decodeFailed) {
             CbzPageError(pageModifier, index, retry = { retry++ })
         } else if (bitmap != null) {
-            Image(bitmap!!.asImageBitmap(), "${tr("Halaman")} ${index + 1}", pageModifier.background(Bg),
+            Image(bitmap!!.asImageBitmap(), "${tr("Halaman")} ${index + 1}", pageModifier.background(Color(0xFF090C12)),
                 contentScale = if (vertical) ContentScale.FillWidth else ContentScale.Fit)
         } else {
             CbzPageLoading(pageModifier)
@@ -1216,16 +1216,16 @@ private fun CbzPage(book: CbzBook, index: Int, vertical: Boolean) {
 
 @Composable
 private fun CbzPageLoading(modifier: Modifier) {
-    Box(modifier.background(Bg), Alignment.Center) {
-        CircularProgressIndicator(color = Accent, modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
+    Box(modifier.background(Color(0xFF090C12)), Alignment.Center) {
+        CircularProgressIndicator(color = Color(0xFFB8DAFF), modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
     }
 }
 
 @Composable
 private fun CbzPageError(modifier: Modifier, index: Int, retry: () -> Unit) {
-    Box(modifier.background(Bg), Alignment.Center) {
+    Box(modifier.background(Color(0xFF090C12)), Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(tr("Halaman %d tidak dapat dibuka").format(index + 1), color = Accent, fontSize = 13.sp)
+            Text(tr("Halaman %d tidak dapat dibuka").format(index + 1), color = Color(0xFFB8DAFF), fontSize = 13.sp)
             TextButton(onClick = retry) { Text(tr("Coba lagi")) }
         }
     }
@@ -1252,14 +1252,14 @@ private fun PdfPages(file: File, controls: Boolean, toggle: () -> Unit) {
         value = withContext(Dispatchers.IO) { runCatching { openPdf(file).use { it.pageCount } }.getOrDefault(0) }
     }
     if (total <= 0) {
-        Box(Modifier.fillMaxSize().background(Bg), Alignment.Center) {
-            if (total < 0) CircularProgressIndicator() else Text(tr("PDF rusak atau dilindungi kata sandi."), color = Accent)
+        Box(Modifier.fillMaxSize().background(Color(0xFF090C12)), Alignment.Center) {
+            if (total < 0) CircularProgressIndicator() else Text(tr("PDF rusak atau dilindungi kata sandi."), color = Color(0xFFB8DAFF))
         }
         return
     }
     val pager = rememberPagerState { total }
     val scope = rememberCoroutineScope()
-    Box(Modifier.fillMaxSize().background(Bg)) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF090C12))) {
         HorizontalPager(pager, modifier = Modifier.fillMaxSize()) { index ->
             var done by remember(file, index) { mutableStateOf(false) }
             val bitmap by produceState<Bitmap?>(null, file, index) {
@@ -1271,8 +1271,8 @@ private fun PdfPages(file: File, controls: Boolean, toggle: () -> Unit) {
             val zoom = remember(file, index) { CbzZoom() }
             val image = bitmap
             Box(Modifier.fillMaxSize().cbzZoom(zoom, zoom.scale > 1.001f, toggle, {}), Alignment.Center) {
-                if (done && image == null) Text(tr("Halaman gagal dimuat."), color = Accent)
-                else if (image == null) Text(tr("Memuat halaman %d…").format(index + 1), color = Accent)
+                if (done && image == null) Text(tr("Halaman gagal dimuat."), color = Color(0xFFB8DAFF))
+                else if (image == null) Text(tr("Memuat halaman %d…").format(index + 1), color = Color(0xFFB8DAFF))
                 else Image(image.asImageBitmap(), "${tr("Halaman")} ${index + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             }
         }
