@@ -69,7 +69,7 @@ internal val glassBrush get() = Brush.verticalGradient(listOf(
 ))
 
 @Composable
-internal fun rememberDockFrost(): DockFrost {
+internal fun rememberDockFrost(blurDp: Int = 6): DockFrost {
     if (android.os.Build.VERSION.SDK_INT < 31) return DockFrost(Modifier, Modifier, false)
     val page = rememberGraphicsLayer()
     val strip = rememberGraphicsLayer()
@@ -80,7 +80,7 @@ internal fun rememberDockFrost(): DockFrost {
         dock = Rect(pos.x, pos.y, pos.x + it.size.width, pos.y + it.size.height)
     }
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val radius = with(density) { 6.dp.toPx() }
+    val radius = with(density) { blurDp.dp.toPx() }
     val effect = remember(radius) { BlurEffect(radius, radius, TileMode.Clamp) }
     val source = Modifier.onGloballyPositioned { origin = it.positionInRoot() }.drawWithContent {
         if (dock.isEmpty || !drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
