@@ -1,7 +1,6 @@
 package com.example.privatevault
 
 import android.os.Bundle
-import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import kotlinx.coroutines.Dispatchers
@@ -148,54 +147,36 @@ class MainActivity : FragmentActivity() {
                 }
                 if (locked) {
                     if (intro) {
-                        val reveal = remember { androidx.compose.animation.core.Animatable(0f) }
-                        val movie by produceState<android.graphics.Movie?>(null) {
-                            value = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    val encoded = resources.openRawResource(R.raw.intro).use { it.readBytes() }
-                                    val bytes = android.util.Base64.decode(encoded,android.util.Base64.DEFAULT)
-                                    android.graphics.Movie.decodeByteArray(bytes,0,bytes.size)
-                                }.getOrNull()
-                            }
-                        }
-                        LaunchedEffect(movie) {
-                            if (movie == null) kotlinx.coroutines.delay(700)
-                            else {
-                                val duration = movie!!.duration().coerceAtLeast(1)
-                                kotlinx.coroutines.delay(duration * 46L / 100)
-                                reveal.animateTo(1f,androidx.compose.animation.core.tween(duration * 54 / 100))
-                            }
+                        val scale = remember { androidx.compose.animation.core.Animatable(.60f) }
+                        val fade = remember { androidx.compose.animation.core.Animatable(1f) }
+                        LaunchedEffect(Unit) {
+                            scale.animateTo(.86f, androidx.compose.animation.core.tween(540))
+                            launch { scale.animateTo(1f, androidx.compose.animation.core.tween(300)) }
+                            fade.animateTo(0f, androidx.compose.animation.core.tween(300))
                             intro = false
                         }
-                        Box(Modifier.fillMaxSize().background(Bg),contentAlignment = Alignment.Center) {
-                            if (reveal.value > 0f) {
-                                Box(Modifier.fillMaxSize().blur((18f*(1f-reveal.value)).dp)
-                                    .graphicsLayer { alpha = reveal.value }) {
+                        Box(Modifier.fillMaxSize().background(Color.White), contentAlignment = Alignment.Center) {
+                            if (fade.value < 1f) {
+                                Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - fade.value }) {
                                     LockScreen(pm, interactive = false) {}
                                 }
                             }
-                            movie?.let { clip ->
-                                androidx.compose.ui.viewinterop.AndroidView(factory = { ctx ->
-                                    object : android.view.View(ctx) {
-                                        val epoch = android.os.SystemClock.uptimeMillis()
-                                        init { setLayerType(LAYER_TYPE_SOFTWARE,null) }
-                                        override fun onDraw(canvas: android.graphics.Canvas) {
-                                            val t = (android.os.SystemClock.uptimeMillis()-epoch).toInt()
-                                            clip.setTime(t.coerceAtMost((clip.duration()-1).coerceAtLeast(0)))
-                                            canvas.scale(width.toFloat()/clip.width(),height.toFloat()/clip.height())
-                                            clip.draw(canvas,0f,0f)
-                                            if (t < clip.duration()) postInvalidateOnAnimation()
-                                        }
-                                    }
-                                },modifier = Modifier.fillMaxWidth(.9f).aspectRatio(1f).graphicsLayer {
-                                    alpha = (1f-reveal.value*reveal.value)
+                            // Draw the full vector at its final size. Never enlarge a raster frame.
+                            androidx.compose.foundation.Image(
+                                androidx.compose.ui.res.painterResource(R.drawable.vault_mark), null,
+                                Modifier.size(178.dp).graphicsLayer {
+                                    scaleX = scale.value
+                                    scaleY = scale.value
+                                    alpha = fade.value
                                 })
-                            }
                         }
                     } else LockScreen(pm) { locked = false }
                 } else {
                     PendingReport()
                     val catalog = remember(repo, version) { VaultCatalog() }
+                    val gridSearch = remember((screen as? Screen.View)?.back ?: screen) { FolderQuery() }
+                    val comicShelf = remember { ComicShelf() }
+                    DisposableEffect(comicShelf) { onDispose { comicShelf.close() } }
                     val homeScroll = androidx.compose.foundation.lazy.rememberLazyListState()
                     val stripScroll = androidx.compose.foundation.lazy.rememberLazyListState()
                     val directoryScroll = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -236,7 +217,7 @@ class MainActivity : FragmentActivity() {
                                     },
                                     changed, rootScrollIndex, rootScrollOffset, rootFiles = true, requestImport = requestImport, onImportHandled = { requestImport = false }, onHome = { screen = Screen.Home }, onRootFiles = { screen = Screen.RootFiles },
                                     onFav = { screen = Screen.Fav }, onSettings = { screen = Screen.Settings },
-                                    catalog = catalog, clipboard = clipboard, onClipboardChange = { clipboard = it }, showBottomNav = false)
+                                    queryState = gridSearch, catalog = catalog, clipboard = clipboard, onClipboardChange = { clipboard = it }, showBottomNav = false)
                                 Screen.Fav -> FolderScreen(repo, null, version, { screen = Screen.Home },
                                     { file, files, index, offset ->
                                         favScrollIndex = index; favScrollOffset = offset
@@ -244,17 +225,17 @@ class MainActivity : FragmentActivity() {
                                     },
                                     changed, favScrollIndex, favScrollOffset, onHome = { screen = Screen.Home }, onRootFiles = { screen = Screen.RootFiles },
                                     onFav = { screen = Screen.Fav }, onSettings = { screen = Screen.Settings },
-                                    catalog = catalog, clipboard = clipboard, onClipboardChange = { clipboard = it }, showBottomNav = false)
+                                    queryState = gridSearch, catalog = catalog, clipboard = clipboard, onClipboardChange = { clipboard = it }, showBottomNav = false)
                                 is Screen.Folder -> FolderScreen(repo, s.dir, version, { screen = Screen.Home },
                                     { file, files, index, offset ->
                                         folderScrollIndex = index; folderScrollOffset = offset
                                         screen = Screen.View(files, files.indexOfFirst { it.file == file.file }.coerceAtLeast(0), s)
                                     }, changed, folderScrollIndex, folderScrollOffset,
-                                    catalog = catalog, clipboard = clipboard, onClipboardChange = { clipboard = it }, showBottomNav = false)
+                                    queryState = gridSearch, catalog = catalog, clipboard = clipboard, onClipboardChange = { clipboard = it }, showBottomNav = false)
                                 Screen.Search -> SearchScreen(searchState, repo, version, { searchState.reset(); screen = Screen.Home }, changed, { TabMemory.set(it.absolutePath, null); screen = Screen.Folder(it) }) { file, files ->
                                     screen = Screen.View(files, files.indexOfFirst { it.file == file.file }.coerceAtLeast(0), Screen.Search)
                                 }
-                                is Screen.View -> ViewerScreen(repo, s.files, s.index, { screen = s.back }, changed,
+                                is Screen.View -> ViewerScreen(comicShelf, repo, s.files, s.index, { screen = s.back }, changed,
                                     onPageChanged = { if (s.back == Screen.Search) searchState.lastViewedPath = it.file.absolutePath })
                             }
                         }
@@ -302,7 +283,8 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
                 val pager = androidx.compose.foundation.pager.rememberPagerState { sources.size }
                 Box(Modifier.fillMaxSize()) {
                     androidx.compose.foundation.pager.HorizontalPager(pager,
-                        Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(insets)) { index ->
+                        Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(insets),
+                        beyondViewportPageCount = if (intent.type?.startsWith("image/") == true) 1 else 0) { index ->
                         var controls by remember { mutableStateOf(true) }
                         Box(Modifier.fillMaxSize(), Alignment.Center) {
                             Preview(sources[index], pager.currentPage == index, controls) { controls = it }
