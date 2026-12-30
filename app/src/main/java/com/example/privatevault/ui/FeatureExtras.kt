@@ -70,13 +70,22 @@ internal fun SupportLinks() {
                     }.getOrNull()
                 }
             }
-            ActionRow(Icons.Default.HelpOutline, tr("Bantuan · FAQ")) { visit("https://astravaultapp.pages.dev/hubungi") }
+            Button(
+                onClick = { visit("https://sociabuzz.com/dywxsh/tribe") },
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFAD315F), contentColor = Color.White)
+            ) {
+                Icon(Icons.Default.Favorite, null)
+                Spacer(Modifier.width(10.dp))
+                Text(tr("Dukung Astra Vault"), fontWeight = FontWeight.Bold)
+            }
+            ActionRow(Icons.Default.MenuBook, tr("Panduan fitur & tips")) { open = false; guide = true }
             ActionRow(Icons.Default.Forum, tr("Bergabung ke saluran")) {
                 channel?.let { visit(it) } ?: android.widget.Toast.makeText(ctx,tr("Saluran belum tersedia"),0).show()
             }
-            ActionRow(Icons.Default.Favorite, tr("Dukung Astra Vault")) { visit("https://sociabuzz.com/dywxsh/tribe") }
-            ActionRow(Icons.Default.MenuBook, tr("Panduan fitur & tips")) { open = false; guide = true }
             ActionRow(Icons.Default.Language, tr("Situs resmi Astra Vault")) { visit("https://astravaultapp.pages.dev/#atas") }
+            ActionRow(Icons.Default.HelpOutline, tr("Bantuan · FAQ")) { visit("https://astravaultapp.pages.dev/hubungi") }
         }
     }, confirmButton = { CancelButton(tr("Tutup")) { open = false } })
 }
@@ -160,22 +169,22 @@ internal fun StoragePanel(repo: VaultRepository, changed: () -> Unit) {
                 val vaultColor = Color(0xFF3676FD)
                 val othersColor = Color(0xFF83DCFF)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                    Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(80.dp), contentAlignment = Alignment.Center) {
                         Canvas(Modifier.fillMaxSize()) {
-                            val inset = 4.dp.toPx()
-                            for (width in listOf(13, 19, 26)) drawArc(othersColor.copy(alpha = .08f), -90f,
+                            val inset = 2.5.dp.toPx()
+                            for (width in listOf(8, 12, 16)) drawArc(othersColor.copy(alpha = .08f), -90f,
                                 360f * fraction, false, androidx.compose.ui.geometry.Offset(inset,inset),
                                 androidx.compose.ui.geometry.Size(size.width-2*inset,size.height-2*inset),
                                 style = androidx.compose.ui.graphics.drawscope.Stroke(width.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
                         }
                         CircularProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxSize(),
-                            color = othersColor, trackColor = Color.White.copy(alpha = .16f), strokeWidth = 8.dp)
-                        Text("%.0f%%".format(fraction * 100), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            color = othersColor, trackColor = Color.White.copy(alpha = .16f), strokeWidth = 5.dp)
+                        Text("%.0f%%".format(fraction * 100), fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                     Column(Modifier.weight(1f)) {
                         Text(tr("Terpakai"), style = MaterialTheme.typography.labelLarge)
-                        Text("%.1f / %.0f GB".format(used/1e9, total/1e9), fontWeight = FontWeight.Bold)
-                        Text(tr("Tersedia") + " · %.1f GB".format((total-used)/1e9), color = Color(0xFFCEDBF1))
+                        Text("%.1f / %.0f GB".format(used/1e9, total/1e9), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(tr("Tersedia") + " · %.1f GB".format((total-used)/1e9), fontSize = 12.sp, color = Color(0xFFCEDBF1))
                     }
                 }
                 Canvas(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)) {
@@ -203,93 +212,96 @@ internal fun StoragePanel(repo: VaultRepository, changed: () -> Unit) {
     if (scan) DuplicatePicker(repo, { scan = false }, changed)
 }
 
-private data class Sample(val file: VaultFile, val hash: ByteArray, val frames: List<IntArray>,
+private data class Sample(val file: VaultFile, val hash: String, val visual: Long?,
     val duration: Long, val bytes: Long, val modified: Long)
 
-private fun sampleGrid(bitmap: Bitmap): IntArray {
-    val small = Bitmap.createScaledBitmap(bitmap, 10, 10, true)
-    return IntArray(100).also { small.getPixels(it,0,10,0,0,10,10) }
-}
+private fun videoDuration(repo: VaultRepository, file: VaultFile): Long =
+    repo.videoChannel(file).use { channel ->
+        channel.read(java.nio.ByteBuffer.allocate(1))
+        val source = object : android.media.MediaDataSource() {
+            @Synchronized override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int =
+                channel.position(position).read(java.nio.ByteBuffer.wrap(buffer, offset, size))
+            override fun getSize() = channel.size()
+            override fun close() = Unit
+        }
+        val reader = MediaMetadataRetriever()
+        try {
+            reader.setDataSource(source)
+            reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } finally { reader.release() }
+    }
 
-private suspend fun fingerprint(repo: VaultRepository, f: VaultFile): Sample {
+private suspend fun fingerprint(repo: VaultRepository, f: VaultFile, checkExact: Boolean,
+                                edits: android.content.SharedPreferences.Editor): Sample {
     val modified = f.file.lastModified()
     val bytes = f.file.length()
-    val plain = repo.open(f)
-    try {
+    val key = repo.indexKey(f.file)
+    val cached = repo.duplicateIndex.getString(key,null)?.split('|')
+    var sha = cached?.firstOrNull().orEmpty()
+    // Old media needs a full read only once and only if another file has the same size.
+    if (checkExact && sha.isEmpty()) {
         val digest = MessageDigest.getInstance("SHA-256")
-        plain.inputStream().buffered().use { source ->
+        repo.shareInput(f).use { source ->
             val block = ByteArray(65536)
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val n = source.read(block)
                 if (n < 0) break
-                digest.update(block, 0, n)
+                digest.update(block,0,n)
             }
         }
-        var duration = 0L
-        val frames = mutableListOf<IntArray>()
-        if (f.type == MediaType.PHOTO) {
-            repo.thumb(f)?.let { frames.add(sampleGrid(it)) }
-        } else {
-            val reader = MediaMetadataRetriever()
-            try {
-                reader.setDataSource(plain.path)
-                duration = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                for (point in listOf(1,3,5,7,9)) {
-                    currentCoroutineContext().ensureActive()
-                    val time = duration * point * 100
-                    val frame = if (android.os.Build.VERSION.SDK_INT >= 27)
-                        reader.getScaledFrameAtTime(time, MediaMetadataRetriever.OPTION_CLOSEST, 96,96)
-                    else reader.getFrameAtTime(time, MediaMetadataRetriever.OPTION_CLOSEST)
-                    frame?.let { frames.add(sampleGrid(it)); it.recycle() }
-                }
-            } finally { reader.release() }
-        }
-        return Sample(f, digest.digest(), frames, duration, bytes, modified)
-    } finally { plain.delete() }
-}
-
-private fun match(a: Sample, b: Sample): Int {
-    if (a.file.type != b.file.type) return 0
-    if (a.hash.contentEquals(b.hash)) return 3
-    val video = a.file.type == MediaType.VIDEO
-    val sameTime = video && a.duration > 0 && b.duration > 0 && kotlin.math.abs(a.duration - b.duration) <= 250
-    val count = if (video) 5 else 1
-    if (a.frames.size == count && b.frames.size == count) {
-        var similar = 0
-        for (i in 0 until count) {
-            var diff = 0
-            val x = a.frames[i]
-            val y = b.frames[i]
-            for (j in x.indices) {
-                for (shift in 0..16 step 8)
-                    diff += kotlin.math.abs(((x[j] shr shift) and 255) - ((y[j] shr shift) and 255))
-                if (diff > 3600) break
-            }
-            if (diff <= 3600) similar++
-        }
-        if (similar >= (if (video) 4 else 1)) return 2
+        sha = android.util.Base64.encodeToString(digest.digest(),2)
     }
-    return if (sameTime) 1 else 0
+    val duration = cached?.getOrNull(1)?.toLongOrNull() ?: if (f.type == MediaType.VIDEO)
+        runCatching { videoDuration(repo,f) }.getOrDefault(0L) else 0L
+    val visual = if (cached != null) cached.getOrNull(2)?.toLongOrNull()
+        else runCatching { repo.thumb(f)?.let { repo.visualHash(it) } }.getOrNull()
+    if (cached == null || sha != cached.first()) {
+        check(repo.indexKey(f.file) == key)
+        edits.putString(key,"$sha|$duration|${visual ?: ""}")
+    }
+    return Sample(f,sha,visual,duration,bytes,modified)
 }
 
 private data class DuplicateGroup(val rank: Int, val entries: List<Sample>)
 
-// Keep exact copies together first. Similarity never relies on a chain of indirect matches.
 private suspend fun groupedCopies(samples: List<Sample>): List<DuplicateGroup> {
     val groups = mutableListOf<DuplicateGroup>()
-    var pending = samples
-    for (rank in 3 downTo 1) {
-        val buckets = mutableListOf<MutableList<Sample>>()
-        for (item in pending) {
-            currentCoroutineContext().ensureActive()
-            val batch = buckets.firstOrNull { match(it.first(), item) == rank }
-            if (batch == null) buckets.add(mutableListOf(item)) else batch.add(item)
+    for (files in samples.groupBy { it.file.type }.values) {
+        val remaining = files.toMutableSet()
+        for (batch in files.filter { it.hash.isNotEmpty() }.groupBy { it.hash }.values) {
+            if (batch.size > 1) {
+                groups.add(DuplicateGroup(3,batch))
+                batch.forEach { remaining.remove(it) }
+            }
         }
-        buckets.filter { it.size >= 2 }.forEach { groups.add(DuplicateGroup(rank, it)) }
-        pending = buckets.filter { it.size == 1 }.map { it.first() }
+        // At most seven differing bits guarantees at least one equal byte in the same position.
+        val bands = mutableMapOf<Int,MutableList<MutableList<Sample>>>()
+        val clusters = mutableListOf<MutableList<Sample>>()
+        for (item in remaining) {
+            currentCoroutineContext().ensureActive()
+            val bits = item.visual ?: continue
+            fun band(i: Int) = i*256 + ((bits ushr (i*8)).toInt() and 255)
+            val cluster = (0..7).asSequence().flatMap { bands[band(it)].orEmpty().asSequence() }
+                .firstOrNull { java.lang.Long.bitCount(it.first().visual!! xor bits) <= 7 }
+            if (cluster != null) cluster.add(item) else {
+                val fresh = mutableListOf(item)
+                clusters.add(fresh)
+                for (i in 0..7) bands.getOrPut(band(i)) { mutableListOf() }.add(fresh)
+            }
+        }
+        for (batch in clusters.filter { it.size > 1 }) {
+            groups.add(DuplicateGroup(2,batch))
+            batch.forEach { remaining.remove(it) }
+        }
+        var batch = mutableListOf<Sample>()
+        for (video in remaining.filter { it.duration > 0 }.sortedBy { it.duration }) {
+            if (batch.isNotEmpty() && video.duration - batch.first().duration > 250) batch = mutableListOf()
+            batch.add(video)
+            if (batch.size == 2) groups.add(DuplicateGroup(1,batch))
+        }
     }
-    return groups
+    return groups.sortedByDescending { it.rank }
 }
 
 @Composable
@@ -325,11 +337,23 @@ private fun DuplicatePicker(repo: VaultRepository, close: () -> Unit, changed: (
             } }
             val known = mutableListOf<Sample>()
             var skipped = 0
-            for ((index,file) in files.withIndex()) {
-                status = "${index + 1} / ${files.size}"
-                try { known.add(withContext(Dispatchers.IO) { fingerprint(repo, file) }) }
-                catch (e: CancellationException) { throw e }
-                catch (_: Exception) { skipped++ }
+            withContext(Dispatchers.IO) {
+                val sizes = files.groupingBy { it.type to it.file.length() }.eachCount()
+                for (chunk in files.chunked(64)) {
+                    val edits = repo.duplicateIndex.edit()
+                    try {
+                        for (file in chunk) {
+                            ensureActive()
+                            val index = known.size + skipped
+                            if (index % 16 == 0) status = "${index + 1} / ${files.size}"
+                            try {
+                                val exact = (sizes[file.type to file.file.length()] ?: 0) > 1
+                                known.add(fingerprint(repo, file, exact, edits))
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { skipped++ }
+                        }
+                    } finally { edits.apply() }
+                }
             }
             results = withContext(Dispatchers.Default) { groupedCopies(known) }
             status = if (skipped == 0) "" else "${tr("Dilewati")} $skipped"
