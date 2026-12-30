@@ -62,7 +62,7 @@ internal fun SupportLinks() {
                             connection.useCaches = false
                             require(connection.responseCode == 200)
                             val data = CharArray(512)
-                            val n = connection.inputStream.bufferedReader().use { it.readBlock(data,0,data.size) }
+                            val n = connection.inputStream.bufferedReader().use { var count = 0; while (count < data.size) { val r = it.read(data,count,data.size-count); if (r < 0) break; count += r }; count }
                             require(n in 1 until data.size)
                             org.json.JSONObject(String(data,0,n)).getString("url")
                                 .takeIf { Regex("https://whatsapp[.]com/channel/[A-Za-z0-9_-]{8,100}").matches(it) }
