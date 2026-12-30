@@ -66,7 +66,7 @@ import java.util.zip.ZipFile
 
 /* ---------- LOCK ---------- */
 @Composable
-fun LockScreen(pm: PinManager, onUnlocked: () -> Unit) {
+fun LockScreen(pm: PinManager, interactive: Boolean = true, onUnlocked: () -> Unit) {
     val ctx = LocalContext.current
     var pin by remember { mutableStateOf("") }
     var first by remember { mutableStateOf<String?>(null) }
@@ -86,7 +86,7 @@ fun LockScreen(pm: PinManager, onUnlocked: () -> Unit) {
     val scope = rememberCoroutineScope()
     val setup = !pm.hasPin
     val canBio = remember { androidx.biometric.BiometricManager.from(ctx).canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK) == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS }
-    val showBio = !setup && pm.biometric && canBio
+    val showBio = interactive && !setup && pm.biometric && canBio
     val title = when { !setup -> tr("Masukkan PIN"); first == null -> tr("Buat PIN baru (4 digit)"); else -> tr("Ulangi PIN") }
     val hint = when {
         !setup -> tr("Buka Astra Vault dengan PIN atau biometrik")
@@ -101,10 +101,10 @@ fun LockScreen(pm: PinManager, onUnlocked: () -> Unit) {
         })
         p.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle(tr("Buka Astra Vault")).setNegativeButtonText(tr("Gunakan PIN")).build())
     }
-    LaunchedEffect(Unit) { if (!setup && pm.biometric && canBio) bio() }
+    LaunchedEffect(showBio) { if (showBio) bio() }
 
     fun press(k: String) {
-        if (checking) return
+        if (!interactive || checking) return
         error = ""
         if (k == "⌫") pin = pin.dropLast(1) else if (pin.length < 4) pin += k
         if (pin.length == 4) {
