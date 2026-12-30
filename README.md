@@ -149,7 +149,16 @@ Kotlin dan Jetpack Compose membentuk antarmuka Android. Media3 menangani video, 
 
 </details>
 
-## Dukungan
+## Diagnostik opsional
+
+Jika aplikasi berhenti karena exception yang tidak tertangani, periksa laporan setelah membuka brankas. Pilih **Hapus laporan** atau **Kirim laporan**. Hanya laporan terakhir disimpan lokal, hingga pemeriksaan pertama setelah tujuh hari. Laporan dikirim lewat HTTPS ke Cloudflare Pages Functions dan disimpan secara privat di D1. Laporan yang lebih lama dari 30 hari dihapus pada pengiriman berikutnya.
+
+Laporan mencakup versi aplikasi, produsen dan model, SDK Android, RAM, ABI, jenis exception serta jejak kode dengan nomor baris jika tersedia. Pesan exception, nama file, isi brankas, PIN dan ID unik perangkat tidak disertakan. Cloudflare memproses informasi koneksi termasuk IP. Lihat [kebijakan privasi](https://astravaultapp.pages.dev/privasi). Gunakan mapping R8 dari build yang sama untuk membaca jejak rilis.
+
+## Dukungan & tips
+
+Buka **Pengaturan → Dukungan & tips** untuk panduan, [FAQ](https://astravaultapp.pages.dev/hubungi), dukungan dan saluran WhatsApp. Saat menu dibuka, aplikasi membaca [channel.json](https://astravaultapp.pages.dev/channel.json). Pengelola dapat mengganti nilai `url` di `dist/channel.json` pada repositori website dengan URL resmi `https://whatsapp.com/channel/…`. Nilai kosong menandakan saluran belum tersedia.
+
 
 Laporkan masalah melalui [Issues](https://github.com/Dywxsh/Private-vault/issues) dengan versi aplikasi, versi Android, langkah untuk mengulang masalah, dan hasil yang terlihat. Jangan lampirkan PIN, kata sandi atau file pribadi. Untuk laporan privat, ikuti [panduan keamanan Astra Vault](https://astravaultapp.pages.dev/keamanan).
 
