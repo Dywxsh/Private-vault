@@ -60,6 +60,33 @@ class VaultRepository(private val ctx: Context) {
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
     }
 
+    internal val duplicateIndex by lazy {
+        EncryptedSharedPreferences.create(ctx, "duplicate_index_v1", master,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+    }
+
+    // Sealed files receive a fresh random header on every write, including restores.
+    internal fun indexKey(file: File): String {
+        val header = ByteArray(32)
+        java.io.DataInputStream(file.inputStream()).use { it.readFully(header) }
+        return android.util.Base64.encodeToString(header, 2) + ":" + file.length() + ":" + file.lastModified()
+    }
+
+    internal fun visualHash(bitmap: Bitmap): Long? {
+        val small = Bitmap.createScaledBitmap(bitmap, 9, 8, true)
+        val pixels = IntArray(72)
+        small.getPixels(pixels,0,9,0,0,9,8)
+        if (small !== bitmap) small.recycle()
+        fun light(c: Int) = ((c shr 16) and 255)*3 + ((c shr 8) and 255)*6 + (c and 255)
+        var bits = 0L
+        for (y in 0..7) for (x in 0..7) {
+            val i = y*9 + x
+            bits = (bits shl 1) or if (light(pixels[i]) > light(pixels[i+1])) 1L else 0L
+        }
+        return bits.takeIf { java.lang.Long.bitCount(it) in 5..59 }
+    }
+
     fun tagIndex() = labels.all.mapValues { (_, tags) -> (tags as? Set<*>)?.joinToString(" ").orEmpty() }
 
     fun tagCounts(files: List<VaultFile>): Map<String, Int> {
@@ -157,9 +184,9 @@ class VaultRepository(private val ctx: Context) {
         return written
     }
 
-    private fun encryptFrom(plain: File, dest: File, tick: (Float)->Unit = {}): Long =
+    private fun encryptFrom(plain: File, dest: File, tick: (Float)->Unit = {}, digest: java.security.MessageDigest? = null): Long =
         enc(dest).openFileOutput().use { output ->
-            plain.inputStream().use { input -> copyMeasured(input,output,plain.length(),tick) }
+            plain.inputStream().use { input -> copyMeasured(if (digest == null) input else java.security.DigestInputStream(input,digest),output,plain.length(),tick) }
         }
     private fun decryptTo(src: File, dest: File) { enc(src).openFileInput().use { i -> dest.outputStream().use { i.copyTo(it) } } }
     private fun thumbFile(f: File) = File(File(f.parentFile, ".thumbs").apply { mkdirs() }, f.name + ".jpg")
@@ -255,11 +282,15 @@ class VaultRepository(private val ctx: Context) {
     private fun store(plain: File, folder: File, name: String, coverEntry: String? = null, tick: (Float)->Unit = {}): File {
         val dest = unique(folder, name)
         try {
-            val encryptedBytes = encryptFrom(plain, dest, tick)
+            val digest = if (VaultFile(dest).type == MediaType.COMIC) null else java.security.MessageDigest.getInstance("SHA-256")
+            val encryptedBytes = encryptFrom(plain, dest, tick, digest)
+            var duration = 0L
+            var visual: Long? = null
             if (encryptedBytes != plain.length()) throw IOException("Tidak semua byte file asli tersimpan")
             if (coverEntry != null) setCoverEntry(dest, coverEntry)
             runCatching {
-                val bitmap = makeThumb(plain, coverEntry) ?: return@runCatching
+                val bitmap = makeThumb(plain, coverEntry) { duration = it } ?: return@runCatching
+                if (digest != null) visual = runCatching { visualHash(bitmap) }.getOrNull()
                 val thumbnail = File(cache, "t_${System.nanoTime()}.jpg")
                 try {
                     thumbnail.outputStream().use { output ->
@@ -272,6 +303,10 @@ class VaultRepository(private val ctx: Context) {
                     thumbnail.delete()
                 }
             }.onFailure { thumbFile(dest).delete() }
+            if (digest != null) runCatching {
+                val sha = android.util.Base64.encodeToString(digest.digest(), 2)
+                duplicateIndex.edit().putString(indexKey(dest), "$sha|$duration|${visual ?: ""}").apply()
+            }
             return dest
         } catch (error: Exception) {
             dest.delete()
@@ -727,9 +762,9 @@ class VaultRepository(private val ctx: Context) {
             })
         }
     }
-    private fun makeThumb(plain: File, coverEntry: String? = null): Bitmap? = when (VaultFile(plain).type) {
+    private fun makeThumb(plain: File, coverEntry: String? = null, onDuration: (Long)->Unit = {}): Bitmap? = when (VaultFile(plain).type) {
         MediaType.PHOTO -> sampled { plain.inputStream() }?.let { applyExif(it, plain.path) }
-        MediaType.VIDEO -> videoThumb(plain.path)
+        MediaType.VIDEO -> videoThumb(plain.path, onDuration)
         MediaType.COMIC -> when (plain.extension.lowercase()) {
             "pdf" -> openPdf(plain).use { it.pageBitmap(0, 384) }
             "cbr" -> {
@@ -743,11 +778,12 @@ class VaultRepository(private val ctx: Context) {
     }
 
     /** Pilih frame video yang paling "hidup": coba banyak titik waktu, utamakan terang & kontras. */
-    private fun videoThumb(path: String): Bitmap? {
+    private fun videoThumb(path: String, onDuration: (Long)->Unit = {}): Bitmap? {
         val r = MediaMetadataRetriever()
         return try {
             r.setDataSource(path)
             val durationUs = (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) * 1_000L
+            onDuration(durationUs / 1000L)
             val fractions = listOf(0.10, 0.25, 0.40, 0.55, 0.70, 0.85, 0.02)
             val times = (if (durationUs > 0L) fractions.map { (durationUs * it).toLong() } else listOf(1_000_000L, 3_000_000L, 0L)).distinct()
             var best: Bitmap? = null
