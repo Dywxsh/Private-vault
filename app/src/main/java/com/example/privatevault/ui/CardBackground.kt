@@ -57,7 +57,7 @@ import coil.request.ImageRequest
 
 internal data class CardBackground(
     val uri: String, val zoom: Float = 1f, val x: Float = .5f, val y: Float = .5f,
-    val bitmap: Bitmap? = null, val frames: List<ByteArray> = emptyList(), val animated: ByteArray? = null
+    val bitmap: Bitmap? = null, val frames: List<ByteArray> = emptyList(), val animated: ByteArray? = null, val brightness: Float = 0f
 )
 
 private fun photoRequest(ctx: Context, uri: String) = ImageRequest.Builder(ctx)
@@ -77,7 +77,10 @@ internal object CardStore {
 
     private fun read(ctx: Context, file: File): CardBackground =
         DataInputStream(encrypted(ctx, file).openFileInput().buffered()).use { input ->
-            val crop = CardBackground(input.readUTF(), input.readFloat(), input.readFloat(), input.readFloat())
+            val first = input.readUTF()
+            val light = if (first == "astra-card-v2") input.readFloat().coerceIn(-1f,1f) else 0f
+            val id = if (first == "astra-card-v2") input.readUTF() else first
+            val crop = CardBackground(id, input.readFloat(), input.readFloat(), input.readFloat(), brightness = light)
             if (crop.uri == "astra-animation-v1") {
                 val n = input.readInt()
                 require(n in 1..24_000_000)
@@ -109,6 +112,8 @@ internal object CardStore {
         pending.delete()
         try {
             DataOutputStream(encrypted(ctx, pending).openFileOutput().buffered()).use { out ->
+                out.writeUTF("astra-card-v2")
+                out.writeFloat(crop.brightness)
                 out.writeUTF(crop.uri)
                 out.writeFloat(crop.zoom)
                 out.writeFloat(crop.x)
@@ -219,7 +224,16 @@ internal fun CardPhoto(crop: CardBackground, modifier: Modifier, preview: Painte
         translate((size.width - image.width) * crop.x, (size.height - image.height) * crop.y) {
             with(painter) { draw(image) }
         }
+        drawRect(shade(crop.brightness))
     }
+}
+
+private fun shade(value: Float) = if (value < 0) Color.Black.copy(-value*.85f) else Color.White.copy(value*.65f)
+
+@Composable
+private fun LightControl(crop: CardBackground, update: (CardBackground)->Unit) {
+    Text(tr("Kecerahan") + " · " + "%+.0f%%".format(crop.brightness*100))
+    Slider(crop.brightness,{ update(crop.copy(brightness = it)) },valueRange = -1f..1f)
 }
 
 @Composable
@@ -266,6 +280,7 @@ internal fun CardCropDialog(initial: CardBackground, aspect: Float, cancel: () -
                 }
             }
             Slider(value = crop.zoom, onValueChange = { crop = crop.copy(zoom = it) }, valueRange = 1f..5f, enabled = ready)
+            if (ready) LightControl(crop) { crop = it }
             TextButton(enabled = !saving, onClick = { crop = CardBackground(initial.uri) }) { Text(tr("Atur ulang")) }
         }
     }, confirmButton = {
@@ -444,7 +459,7 @@ private fun LoopEditor(uri: String, aspect: Float, cancel: () -> Unit, save: (Ca
                                 translationY = (size.height-shown.height)*(crop.y-.5f)
                             }
                         })
-                    if (!ready) CircularProgressIndicator()
+                    Box(Modifier.matchParentSize().background(shade(crop.brightness)))
                     Box(Modifier.matchParentSize().pointerInput(busy) {
                         if (!busy) detectTransformGestures { _, pan, scale, _ ->
                             if (video == Size.Zero) return@detectTransformGestures
@@ -457,7 +472,20 @@ private fun LoopEditor(uri: String, aspect: Float, cancel: () -> Unit, save: (Ca
                     })
                 }
             }
-            if (duration > 0f) {
+            if (!error && (busy || !ready || duration <= 0f)) {
+                val percent = when {
+                    busy -> progress
+                    duration > 0 -> 75
+                    video != Size.Zero -> 50
+                    else -> 0
+                }
+                Column(Modifier.fillMaxWidth().height(168.dp),horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center) {
+                    Text(tr(if (busy) "Menyimpan" else "Menyiapkan video") + " · $percent%")
+                    Spacer(Modifier.height(10.dp))
+                    LinearProgressIndicator(progress = { percent / 100f },modifier = Modifier.fillMaxWidth(.8f))
+                }
+            } else if (duration > 0f && !error) {
                 FilmStrip(uri, length.toFloat(), start, duration, { playhead }, playing, !busy,
                     { playing = !playing }) { offset, span ->
                     pending = if (offset == start && span != duration) (offset + span - 80).coerceAtLeast(offset).toLong() else offset.toLong()
@@ -468,6 +496,7 @@ private fun LoopEditor(uri: String, aspect: Float, cancel: () -> Unit, save: (Ca
                     style = MaterialTheme.typography.labelMedium)
                 Text("Zoom · %.1f×".format(crop.zoom))
                 Slider(crop.zoom, { crop = crop.copy(zoom = it) }, enabled = !busy, valueRange = 1f..5f)
+                LightControl(crop) { crop = it }
             }
         }
     })
