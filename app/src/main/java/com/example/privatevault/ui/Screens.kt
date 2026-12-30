@@ -247,6 +247,16 @@ internal object TabMemory {
 }
 
 /** Posisi scroll tiap folder/tab dipertahankan saat pengguna berpindah menu. */
+internal fun VaultFile.origin(repo: VaultRepository): String =
+    if (file.parentFile == repo.rootFolder()) tr("Utama") else file.parentFile?.name ?: "-"
+
+// Retained only while the list or its viewer is on screen, never in saved state.
+internal class FolderQuery {
+    var open by mutableStateOf(false)
+    var text by mutableStateOf("")
+    var grid: androidx.compose.foundation.lazy.grid.LazyGridState? = null
+}
+
 private object GridScrollMemory {
     private val positions = mutableMapOf<String, Pair<Int, Int>>()
     fun get(key: String): Pair<Int, Int> = positions[key] ?: (0 to 0)
@@ -445,14 +455,14 @@ internal class HomeData(val media: List<VaultFile>, val folders: List<File>, val
 }
 
 @Composable
-private fun FileInfoDialog(file: VaultFile, onDismiss: () -> Unit) {
+private fun FileInfoDialog(repo: VaultRepository, file: VaultFile, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     VaultDialog(onDismissRequest = onDismiss, title = { Text(tr("Informasi File")) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("${tr("Nama")}: ${file.name}")
             Text("${tr("Jenis")}: ${file.file.extension.uppercase()}")
             Text("${tr("Ukuran")}: ${android.text.format.Formatter.formatShortFileSize(ctx, file.file.length())}")
-            Text("${tr("Folder")}: ${file.file.parentFile?.name ?: "-"}")
+            Text("${tr("Folder asal")}: ${file.origin(repo)}")
             Text("${tr("Diubah")}: ${Date(file.file.lastModified())}")
         } },
         confirmButton = { ConfirmButton(tr("Tutup")) { onDismiss() } })
@@ -783,7 +793,7 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
             dismissButton = { CancelButton(tr("Tutup")) { actionFile = null } }
         )
     }
-    infoFile?.let { FileInfoDialog(it) { infoFile = null } }
+    infoFile?.let { FileInfoDialog(repo, it) { infoFile = null } }
     deleteFile?.let { file -> VaultDialog(onDismissRequest = { deleteFile = null }, icon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) }, title = { Text(tr("Hapus file?")) }, text = { Text(tr("File akan dipindahkan ke Sampah selama 30 hari.")) }, confirmButton = { ConfirmButton(tr("Ya, hapus"), destructive = true) { deleteFile = null; scope.launch { withContext(Dispatchers.IO) { repo.delete(file) }; onChanged() } } }, dismissButton = { CancelButton(tr("Tidak")) { deleteFile = null } }) }
     var chosen by remember { mutableStateOf(emptySet<File>()) }
     var chooseFolders by remember { mutableStateOf(false) }
@@ -882,7 +892,7 @@ fun NameDialog(title: String, init: String, done: (String?) -> Unit) {
 /* ---------- FOLDER / FAVORIT ---------- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, onBack: () -> Unit, onFile: (VaultFile, List<VaultFile>, Int, Int) -> Unit, onChanged: () -> Unit, initialScrollIndex: Int = 0, initialScrollOffset: Int = 0, rootFiles: Boolean = false, onHome: () -> Unit = onBack, onRootFiles: () -> Unit = onBack, onFav: () -> Unit = onBack, onSettings: () -> Unit = onBack, clipboard: List<VaultFile> = emptyList(), onClipboardChange: (List<VaultFile>) -> Unit = {}, showBottomNav: Boolean = true, catalog: VaultCatalog, requestImport: Boolean = false, onImportHandled: () -> Unit = {}) {
+internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, onBack: () -> Unit, onFile: (VaultFile, List<VaultFile>, Int, Int) -> Unit, onChanged: () -> Unit, initialScrollIndex: Int = 0, initialScrollOffset: Int = 0, rootFiles: Boolean = false, onHome: () -> Unit = onBack, onRootFiles: () -> Unit = onBack, onFav: () -> Unit = onBack, onSettings: () -> Unit = onBack, clipboard: List<VaultFile> = emptyList(), onClipboardChange: (List<VaultFile>) -> Unit = {}, showBottomNav: Boolean = true, queryState: FolderQuery, catalog: VaultCatalog, requestImport: Boolean = false, onImportHandled: () -> Unit = {}) {
     val tabKey = if (rootFiles) "root" else folder?.absolutePath ?: "fav"
     var tab by remember(tabKey) { mutableStateOf(TabMemory.get(tabKey)) }
     val sel = remember { mutableStateListOf<VaultFile>() }
@@ -892,8 +902,9 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
     androidx.activity.compose.BackHandler(enabled = selecting) { keepSelection = false; sel.clear() }
     var menu by remember { mutableStateOf(false) }; var rename by remember { mutableStateOf(false) }; var moveDlg by remember { mutableStateOf(false) }
     var sortSheet by remember { mutableStateOf(false) }
-    var folderSearchOpen by remember(tabKey) { mutableStateOf(false) }
-    var folderSearch by remember(tabKey) { mutableStateOf("") }
+    val returningToResults = remember(queryState) { queryState.open }
+    val folderSearchOpen = queryState.open
+    val folderSearch = queryState.text
     var editingTags by remember { mutableStateOf(false) }
     if (editingTags) TagEditor(repo, sel, { editingTags = false }) { editingTags = false; sel.clear(); onChanged() }
     var selMenu by remember { mutableStateOf(false) }
@@ -906,32 +917,38 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
     }
     val source = loaded.orEmpty()
     val tabCounts = remember(source) { source.groupingBy { it.type }.eachCount() + (null to source.size) }
-    val tags by produceState<Map<String, String>>(emptyMap(), version) {
+    val tags by produceState<Map<String, String>?>(null, version) {
         value = withContext(Dispatchers.IO) { repo.tagIndex() }
     }
     val sorted by produceState<List<VaultFile>?>(null, source, tab, sortSpec, folderSearch, tags) {
         val type = tab
         val query = folderSearch
+        val tagSnapshot = tags
+        if (loaded == null || (query.isNotBlank() && tagSnapshot == null)) return@produceState
         val order = sortSpec
         val files = source
         value = withContext(Dispatchers.IO) {
             sortFiles(files.filter { (type == null || it.type == type) &&
-                (query.isBlank() || it.name.contains(query, ignoreCase = true) || tags[it.file.absolutePath]?.contains(query.trim(), true) == true) }, order, ::fileTypeSortRank)
+                (query.isBlank() || it.name.contains(query, ignoreCase = true) || tagSnapshot?.get(it.file.absolutePath)?.contains(query.trim(), true) == true) }, order, ::fileTypeSortRank)
         }
     }
     val items = sorted.orEmpty()
     // Bila tab aktif kosong tetapi tab lain berisi, pindah otomatis supaya file yang baru diunggah langsung terlihat.
     LaunchedEffect(source) {
-        if (tab != null && (tabCounts[tab] ?: 0) == 0) {
+        if (source.isNotEmpty() && tab != null && (tabCounts[tab] ?: 0) == 0) {
             listOf(MediaType.PHOTO, MediaType.VIDEO, MediaType.COMIC).firstOrNull { (tabCounts[it] ?: 0) > 0 }?.let { tab = it; TabMemory.set(tabKey, it) }
         }
     }
     val savedGridPosition = GridScrollMemory.get(tabKey)
-    val gridState = rememberLazyGridState(
+    val baseGrid = rememberLazyGridState(
         initialFirstVisibleItemIndex = if (savedGridPosition.first > 0 || savedGridPosition.second > 0) savedGridPosition.first else initialScrollIndex,
         initialFirstVisibleItemScrollOffset = if (savedGridPosition.first > 0 || savedGridPosition.second > 0) savedGridPosition.second else initialScrollOffset
     )
+    val gridState = if (folderSearchOpen) remember(queryState) {
+        queryState.grid ?: androidx.compose.foundation.lazy.grid.LazyGridState().also { queryState.grid = it }
+    } else baseGrid
     LaunchedEffect(gridState, tabKey) {
+        if (folderSearchOpen) return@LaunchedEffect
         androidx.compose.runtime.snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
             .collect { (index, offset) -> GridScrollMemory.set(tabKey, index, offset) }
     }
@@ -971,18 +988,18 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
             navigationIcon = { if (selecting) IconButton({ keepSelection = false; sel.clear() }) { Icon(Icons.Default.Close, tr("Batal pilih")) } else if (!rootFiles && folder != null) IconButton(onBack) { Icon(Icons.Default.ArrowBack, tr("Kembali")) } },
             actions = {
                 if (!selecting) {
-                    if (searchGlass == null) IconButton(onClick = { folderSearchOpen = true }) {
+                    if (searchGlass == null) IconButton(onClick = { queryState.open = true }) {
                         Icon(Icons.Default.Search, tr("Cari file di sini"))
                     } else {
                         val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-                        val close = { folderSearch = ""; folderSearchOpen = false }
-                        LaunchedEffect(Unit) { focus.requestFocus() }
+                        val close = { queryState.text = ""; queryState.open = false; queryState.grid = null }
+                        LaunchedEffect(Unit) { if (!returningToResults || folderSearch.isEmpty()) focus.requestFocus() }
                         androidx.activity.compose.BackHandler(onBack = close)
                         Row(Modifier.padding(end = 4.dp).width((LocalConfiguration.current.screenWidthDp * .45f).dp.coerceIn(124.dp, 232.dp))
                             .height(44.dp).then(searchGlass.bounds).background(glassBrush, CircleShape)
                             .border(1.dp, Line.copy(.6f), CircleShape).padding(start = 11.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            androidx.compose.foundation.text.BasicTextField(folderSearch, { folderSearch = it },
+                            androidx.compose.foundation.text.BasicTextField(folderSearch, { queryState.text = it },
                                 modifier = Modifier.weight(1f).focusRequester(focus), singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                                 cursorBrush = androidx.compose.ui.graphics.SolidColor(Accent),
@@ -1102,7 +1119,7 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
             }
             if (loaded == null || sorted == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             else if (items.isEmpty()) EmptyState(tab, if (folder == null && !rootFiles) tr("Tandai file dengan ikon hati supaya muncul di sini.") else tr("Tekan Tambah untuk menyimpan file ke sini."))
-            Box(Modifier.fillMaxSize()) {
+            if (items.isNotEmpty()) Box(Modifier.fillMaxSize()) {
                 LazyVerticalGrid(state = gridState, columns = GridCells.Adaptive(minSize = 104.dp), contentPadding = PaddingValues(start = 10.dp, top = 4.dp, end = 10.dp, bottom = if (folder == null) dockClearance else 88.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(items, key = { it.file.absolutePath }) { f ->
                         Thumb(repo, f,
@@ -1176,7 +1193,7 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
             dismissButton = { CancelButton(tr("Tutup")) { actionFile = null } }
         )
     }
-    infoFile?.let { FileInfoDialog(it) { infoFile = null } }
+    infoFile?.let { FileInfoDialog(repo, it) { infoFile = null } }
     deleteFile?.let { file -> VaultDialog(onDismissRequest = { deleteFile = null }, icon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) }, title = { Text(tr("Hapus file?")) }, text = { Text(tr("File akan dipindahkan ke Sampah selama 30 hari.")) }, confirmButton = { ConfirmButton(tr("Ya, hapus"), destructive = true) { deleteFile = null; scope.launch { withContext(Dispatchers.IO) { repo.delete(file) }; onChanged() } } }, dismissButton = { CancelButton(tr("Tidak")) { deleteFile = null } }) }
 
     if (infoFolder && folder != null) FolderInfoDialog(folder) { infoFolder = false }
