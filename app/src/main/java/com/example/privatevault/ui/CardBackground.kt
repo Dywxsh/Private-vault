@@ -44,6 +44,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
@@ -57,7 +58,7 @@ import coil.request.ImageRequest
 
 internal data class CardBackground(
     val uri: String, val zoom: Float = 1f, val x: Float = .5f, val y: Float = .5f,
-    val bitmap: Bitmap? = null, val frames: List<ByteArray> = emptyList(), val animated: ByteArray? = null, val brightness: Float = 0f
+    val bitmap: Bitmap? = null, val frames: List<ByteArray> = emptyList(), val animated: ByteArray? = null, val brightness: Float = 0f, val sharpness: Float = 0f
 )
 
 private fun photoRequest(ctx: Context, uri: String) = ImageRequest.Builder(ctx)
@@ -78,9 +79,10 @@ internal object CardStore {
     private fun read(ctx: Context, file: File): CardBackground =
         DataInputStream(encrypted(ctx, file).openFileInput().buffered()).use { input ->
             val first = input.readUTF()
-            val light = if (first == "astra-card-v2") input.readFloat().coerceIn(-1f,1f) else 0f
-            val id = if (first == "astra-card-v2") input.readUTF() else first
-            val crop = CardBackground(id, input.readFloat(), input.readFloat(), input.readFloat(), brightness = light)
+            val light = if (first == "astra-card-v2" || first == "astra-card-v3") input.readFloat().coerceIn(-1f,1f) else 0f
+            val sharp = if (first == "astra-card-v3") input.readFloat().coerceIn(0f,1f) else 0f
+            val id = if (first == "astra-card-v2" || first == "astra-card-v3") input.readUTF() else first
+            val crop = CardBackground(id, input.readFloat(), input.readFloat(), input.readFloat(), brightness = light, sharpness = sharp)
             if (crop.uri == "astra-animation-v1") {
                 val n = input.readInt()
                 require(n in 1..24_000_000)
@@ -112,8 +114,9 @@ internal object CardStore {
         pending.delete()
         try {
             DataOutputStream(encrypted(ctx, pending).openFileOutput().buffered()).use { out ->
-                out.writeUTF("astra-card-v2")
+                out.writeUTF("astra-card-v3")
                 out.writeFloat(crop.brightness)
+                out.writeFloat(crop.sharpness)
                 out.writeUTF(crop.uri)
                 out.writeFloat(crop.zoom)
                 out.writeFloat(crop.x)
@@ -219,7 +222,7 @@ internal fun CardPhoto(crop: CardBackground, modifier: Modifier, preview: Painte
     val moving = if (preview == null && crop.animated != null) cardPainter(crop.animated) else null
     if (moving != null && moving.state !is AsyncImagePainter.State.Success) return
     val painter = preview ?: moving ?: remember(image) { image?.let { BitmapPainter(it.asImageBitmap()) } } ?: return
-    Canvas(modifier) {
+    Canvas(modifier.sharpen(crop.sharpness)) {
         val image = painter.intrinsicSize.cover(size, crop.zoom)
         translate((size.width - image.width) * crop.x, (size.height - image.height) * crop.y) {
             with(painter) { draw(image) }
@@ -228,12 +231,44 @@ internal fun CardPhoto(crop: CardBackground, modifier: Modifier, preview: Painte
     }
 }
 
+@Composable
+private fun Modifier.sharpen(amount: Float): Modifier {
+    if (amount <= 0f || android.os.Build.VERSION.SDK_INT < 33) return this
+    return sharpenGpu(amount)
+}
+
+@androidx.annotation.RequiresApi(33)
+@Composable
+private fun Modifier.sharpenGpu(amount: Float): Modifier {
+    val shader = remember { android.graphics.RuntimeShader("""
+        uniform shader src;
+        uniform float strength;
+        half4 main(float2 p) {
+            half4 c = src.eval(p);
+            float2 x = float2(1.0, 0.0);
+            float2 y = float2(0.0, 1.0);
+            half3 mean = (src.eval(p+x).rgb + src.eval(p-x).rgb +
+                          src.eval(p+y).rgb + src.eval(p-y).rgb) * 0.25;
+            return half4(clamp(c.rgb + (c.rgb - mean) * half(strength), half3(0.0), half3(c.a)), c.a);
+        }
+    """) }
+    val effect = remember(amount) {
+        shader.setFloatUniform("strength", amount * 2f)
+        android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "src").asComposeRenderEffect()
+    }
+    return graphicsLayer { renderEffect = effect }
+}
+
 private fun shade(value: Float) = if (value < 0) Color.Black.copy(-value*.85f) else Color.White.copy(value*.65f)
 
 @Composable
 private fun LightControl(crop: CardBackground, update: (CardBackground)->Unit) {
     Text(tr("Kecerahan") + " · " + "%+.0f%%".format(crop.brightness*100))
     Slider(crop.brightness,{ update(crop.copy(brightness = it)) },valueRange = -1f..1f)
+    if (android.os.Build.VERSION.SDK_INT >= 33) {
+        Text(tr("Ketajaman") + " · " + "%.0f%%".format(crop.sharpness * 100))
+        Slider(crop.sharpness, { update(crop.copy(sharpness = it)) })
+    }
 }
 
 @Composable
@@ -450,7 +485,7 @@ private fun LoopEditor(uri: String, aspect: Float, cancel: () -> Unit, save: (Ca
                 else {
                     androidx.compose.ui.viewinterop.AndroidView(
                         factory = { android.view.TextureView(it).also(player::setVideoTextureView) },
-                        modifier = Modifier.matchParentSize().graphicsLayer {
+                        modifier = Modifier.matchParentSize().sharpen(crop.sharpness).graphicsLayer {
                             if (video != Size.Zero && size.width > 0 && size.height > 0) {
                                 val shown = video.cover(size,crop.zoom)
                                 scaleX = shown.width / size.width
