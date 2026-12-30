@@ -449,10 +449,10 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
             video -> {
                 val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
                     android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                VideoPlayer(uri, "external:$uri", active, controls, showControls, landscape) {
+                VideoPlayer(uri, "external:$uri", active, controls, showControls, landscape, onToggleOrientation = {
                     requestedOrientation = if (landscape) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                         else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                }
+                })
             }
             file == null -> CircularProgressIndicator()
             file.extension in setOf("cbz", "cbr", "pdf") -> CbzReader(file, null, null, vertical, {
