@@ -120,9 +120,46 @@ class VaultRepository(private val ctx: Context) {
         return target.name
     }
 
-    private fun encryptFrom(plain: File, dest: File): Long =
+    // Use AndroidX EncryptedFile's existing keyset and filename AAD for seekable reads.
+    private val streaming by lazy {
+        com.google.crypto.tink.streamingaead.StreamingAeadConfig.register()
+        val pref = "__androidx_security_crypto_encrypted_file_pref__"
+        val key = "__androidx_security_crypto_encrypted_file_keyset__"
+        check(ctx.getSharedPreferences(pref, Context.MODE_PRIVATE).contains(key))
+        com.google.crypto.tink.integration.android.AndroidKeysetManager.Builder()
+            .withSharedPref(ctx,key,pref)
+            .withMasterKeyUri("android-keystore://" + MasterKey.DEFAULT_MASTER_KEY_ALIAS)
+            .build().keysetHandle.getPrimitive(com.google.crypto.tink.StreamingAead::class.java)
+    }
+
+    internal fun videoChannel(item: VaultFile): java.nio.channels.SeekableByteChannel {
+        require(item.type == MediaType.VIDEO && item.file.canonicalFile.toPath().startsWith(root.canonicalFile.toPath()))
+        val cipher = streaming
+        val channel = item.file.inputStream().channel
+        return try { cipher.newSeekableDecryptingChannel(channel, item.name.toByteArray()) }
+        catch (e: Exception) { channel.close(); throw e }
+    }
+
+    private fun copyMeasured(input: InputStream, output: java.io.OutputStream, size: Long, tick: (Float)->Unit): Long {
+        val buffer = ByteArray(65536)
+        var written = 0L
+        var previous = -1
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            output.write(buffer,0,n)
+            written += n
+            if (size > 0) {
+                val percent = (100L * written / size).coerceAtMost(100).toInt()
+                if (percent != previous) { previous = percent; tick(percent / 100f) }
+            }
+        }
+        return written
+    }
+
+    private fun encryptFrom(plain: File, dest: File, tick: (Float)->Unit = {}): Long =
         enc(dest).openFileOutput().use { output ->
-            plain.inputStream().use { input -> input.copyTo(output, 64 * 1024) }
+            plain.inputStream().use { input -> copyMeasured(input,output,plain.length(),tick) }
         }
     private fun decryptTo(src: File, dest: File) { enc(src).openFileInput().use { i -> dest.outputStream().use { i.copyTo(it) } } }
     private fun thumbFile(f: File) = File(File(f.parentFile, ".thumbs").apply { mkdirs() }, f.name + ".jpg")
@@ -215,10 +252,10 @@ class VaultRepository(private val ctx: Context) {
 
 
     /** Simpan byte file asli terenkripsi; thumbnail terkompresi disimpan terpisah sebagai preview. */
-    private fun store(plain: File, folder: File, name: String, coverEntry: String? = null): File {
+    private fun store(plain: File, folder: File, name: String, coverEntry: String? = null, tick: (Float)->Unit = {}): File {
         val dest = unique(folder, name)
         try {
-            val encryptedBytes = encryptFrom(plain, dest)
+            val encryptedBytes = encryptFrom(plain, dest, tick)
             if (encryptedBytes != plain.length()) throw IOException("Tidak semua byte file asli tersimpan")
             if (coverEntry != null) setCoverEntry(dest, coverEntry)
             runCatching {
@@ -258,7 +295,7 @@ class VaultRepository(private val ctx: Context) {
         else ctx.contentResolver.delete(uri, null, null) > 0
     } catch (_: Exception) { false }
 
-    fun import(folder: File, uris: List<Uri>, deleteOriginals: Boolean = false, shouldContinue: () -> Boolean = { true }, onProgress: (Int, Int, String) -> Unit = { _, _, _ -> }): ImportResult {
+    fun import(folder: File, uris: List<Uri>, deleteOriginals: Boolean = false, shouldContinue: () -> Boolean = { true }, onBytes: (Float,String)->Unit = { _,_ -> }, onProgress: (Int, Int, String) -> Unit = { _, _, _ -> }): ImportResult {
         var n = 0; var skipped = 0; var deleted = 0
         val undeleted = mutableListOf<Uri>()
         uris.forEachIndexed { index, uri ->
@@ -277,11 +314,20 @@ class VaultRepository(private val ctx: Context) {
             if (VaultFile(File(name)).type == null) { skipped++; return@forEachIndexed }
             val tmp = File(cache, "imp_${System.nanoTime()}.${name.substringAfterLast('.')}")
             try {
+                val size = runCatching {
+                    ctx.contentResolver.query(uri,arrayOf(OpenableColumns.SIZE),null,null,null)?.use {
+                        if (it.moveToFirst()) it.getLong(0) else 0L
+                    }
+                }.getOrNull() ?: 0L
+                fun report(part: Float) {
+                    if (!shouldContinue()) throw java.util.concurrent.CancellationException()
+                    onBytes((index + part) / uris.size, name)
+                }
                 val input = ctx.contentResolver.openInputStream(uri)
                 if (input == null) { skipped++; return@forEachIndexed }
                 // Salin stream asli apa adanya; kompresi hanya diterapkan ke sidecar thumbnail di store().
-                input.use { source -> tmp.outputStream().use { target -> source.copyTo(target, 64 * 1024) } }
-                val dest = store(tmp, folder, name); n++
+                input.use { source -> tmp.outputStream().use { target -> copyMeasured(source,target,size) { report(it * .45f) } } }
+                val dest = store(tmp, folder, name) { report(.45f + .52f * it) }; n++
                 // store() selesai hanya setelah seluruh byte sumber terenkripsi; jangan hapus sumber lebih awal.
                 if (deleteOriginals && dest.isFile && dest.length() > 0) {
                     if (deleteOriginal(uri)) deleted++ else undeleted += uri
