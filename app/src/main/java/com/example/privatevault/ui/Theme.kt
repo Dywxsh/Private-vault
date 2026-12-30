@@ -25,8 +25,8 @@ import androidx.compose.ui.graphics.Color
 
 internal var nightMode by androidx.compose.runtime.mutableStateOf(false)
 private fun tone(light: Long, night: Long) = Color(if (nightMode) night else light)
-val Bg get() = tone(0xFFF4FAFE, 0xFF0D1922)
-val Card get() = tone(0xFFEAF3FA, 0xFF192A36)
+val Bg get() = tone(0xFFDFEBF4, 0xFF0D1922)
+val Card get() = tone(0xFFE4EFF7, 0xFF192A36)
 val Card2 get() = tone(0xFFD2E5F1, 0xFF263C4A)
 val Line get() = tone(0xFF96B6CA, 0xFF496272)
 val Accent get() = tone(0xFF006A96, 0xFF83D4FC)
