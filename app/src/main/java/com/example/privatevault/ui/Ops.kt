@@ -142,7 +142,7 @@ internal fun importInto(repo: VaultRepository, folder: java.io.File, uris: List<
     val move = repo.moveOriginals
     Ops.start("Mengimpor file") { report ->
         val job = currentCoroutineContext()[Job]
-        val r = repo.import(folder, uris, move, shouldContinue = { job?.isActive == true }) { done, total, name ->
+        val r = repo.import(folder, uris, move, shouldContinue = { job?.isActive == true }, onBytes = report) { done, total, name ->
             val count = "$done ${tr("dari")} $total"
             report(done.toFloat() / total.coerceAtLeast(1), if (name.isBlank()) count else "$count · $name")
         }
