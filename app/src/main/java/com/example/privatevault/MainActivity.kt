@@ -288,7 +288,7 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
                         beyondViewportPageCount = if (intent.type?.startsWith("image/") == true) 1 else 0) { index ->
                         var controls by remember { mutableStateOf(true) }
                         Box(Modifier.fillMaxSize(), Alignment.Center) {
-                            CompositionLocalProvider(LocalHd provides hd) {
+                            CompositionLocalProvider(LocalHd provides (hd && index == pager.settledPage)) {
                                 Preview(sources[index], isVideoPageReady(index, pager.currentPage, pager.settledPage), controls) { controls = it }
                             }
                             if (controls) HdToggle(hd, Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 66.dp)) { hd = it }
