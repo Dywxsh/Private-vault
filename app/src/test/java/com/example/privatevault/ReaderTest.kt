@@ -15,6 +15,34 @@ import java.util.zip.ZipOutputStream
 class ReaderTest {
     @get:Rule val folder = TemporaryFolder()
 
+    @Test fun favoritesUseOnlySavedMediaInsideVault() {
+        val root = folder.newFolder("vault").canonicalFile
+        val album = java.io.File(root, "album").apply { mkdir() }
+        val trash = java.io.File(root, ".trash").apply { mkdir() }
+        val old = java.io.File(root, "old.jpg").apply { createNewFile(); setLastModified(1000L) }
+        val recent = java.io.File(album, "new.mp4").apply { createNewFile(); setLastModified(3000L) }
+        val deleted = java.io.File(trash, "trash.png").apply { createNewFile() }
+        val outside = folder.newFile("outside.jpg")
+        val unsupported = java.io.File(root, "text.txt").apply { createNewFile() }
+        assertTrue(com.example.privatevault.data.favoriteMedia(root, emptySet()).isEmpty())
+        val selected = setOf(old.path, recent.path, deleted.path, outside.path, unsupported.path, album.path, "${root.path}/missing.jpg")
+        assertEquals(listOf(recent, old), com.example.privatevault.data.favoriteMedia(root, selected).map { it.file })
+        assertTrue(old.delete())
+        assertTrue(com.example.privatevault.data.favoriteMedia(root, setOf(old.path)).isEmpty())
+    }
+
+    @Test fun videoPlayerBelongsOnlyToTheSettledPage() {
+        fun active(current: Int, settled: Int) = (0..5).filter {
+            com.example.privatevault.ui.isVideoPageReady(it, current, settled)
+        }
+        assertEquals(listOf(0), active(0, 0))
+        assertTrue(active(1, 0).isEmpty())
+        assertTrue(active(3, 0).isEmpty())
+        assertEquals(listOf(3), active(3, 3))
+        assertTrue(active(2, 3).isEmpty())
+        assertEquals(listOf(2), active(2, 2))
+    }
+
     @Test fun documentsUseReaderAndVideosKeepPlayer() {
         fun type(ext: String) = com.example.privatevault.data.VaultFile(java.io.File("File.$ext")).type
         for (suffix in listOf("CBZ", "zip", "Cbr", "PDF"))
