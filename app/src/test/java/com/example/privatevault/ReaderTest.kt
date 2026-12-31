@@ -15,6 +15,58 @@ import java.util.zip.ZipOutputStream
 class ReaderTest {
     @get:Rule val folder = TemporaryFolder()
 
+    @Test fun detailBoostsSoftEdgesWithoutPaintingOverAlphaOrFlatAreas() {
+        fun grey(i: Int) = (255 shl 24) or (i * 0x010101)
+        for (radius in 1..2) {
+            val row = intArrayOf(0, grey(100), grey(100), grey(100), grey(130), grey(130), grey(130), 0)
+            val before = row.copyOf()
+            val result = IntArray(row.size)
+            com.example.privatevault.ui.enhanceRow(row, row, row, result, radius)
+            assertArrayEquals(before, row)
+            assertEquals(0, result[0])
+            assertEquals(0, result.last())
+            assertEquals(grey(100), result[1])
+            assertEquals(grey(130), result[6])
+            assertTrue((result[3] and 255) in 76..99)
+            assertTrue((result[4] and 255) in 131..154)
+            val flat = IntArray(6) { grey(143) }
+            com.example.privatevault.ui.enhanceRow(flat, flat, flat, result, radius)
+            assertArrayEquals(flat, result.take(6).toIntArray())
+        }
+    }
+
+    @Test fun liveFilterKeepsNeutralMidtonesAndAlphaAndAddsContrast() {
+        val m = com.example.privatevault.ui.detailMatrix()
+        for (row in 0..2) {
+            val offset = row * 5
+            fun grey(value: Float) = (m[offset] + m[offset + 1] + m[offset + 2]) * value + m[offset + 4]
+            assertEquals(127.5f, grey(127.5f), .001f)
+            assertTrue(grey(60f) < 55f && grey(190f) > 195f)
+            assertEquals(0f, m[offset + 3], 0f)
+        }
+        assertArrayEquals(floatArrayOf(0f, 0f, 0f, 1f, 0f), m.copyOfRange(15, 20), 0f)
+    }
+
+    @Test fun doubleTapNeedsTwoCloseTapsOnTheSameTarget() {
+        fun second(ms: Long, distance: Float) =
+            com.example.privatevault.ui.secondMediaTap(ms, distance, 10f, 40, 300)
+        assertTrue(second(130, 10f))
+        assertFalse(second(10, 10f))
+        assertFalse(second(301, 10f))
+        assertFalse(second(160, 120f))
+    }
+
+    @Test fun sortKeepsNaturalOrderAndDirectionAfterSaving() {
+        val files = listOf("10.png", "1.png", "2.png").map { com.example.privatevault.data.VaultFile(folder.newFile(it)) }
+        for (asc in listOf(true, false)) {
+            val draft = com.example.privatevault.ui.SortSpec(com.example.privatevault.ui.SortField.NAME, asc)
+            val order = com.example.privatevault.ui.SortSpec.decode(draft.encode())
+            val names = com.example.privatevault.ui.sortFiles(files, order) { 0 }.map { it.name }
+            val expected = listOf("1.png", "2.png", "10.png")
+            assertEquals(if (asc) expected else expected.reversed(), names)
+        }
+    }
+
     @Test fun favoritesUseOnlySavedMediaInsideVault() {
         val root = folder.newFolder("vault").canonicalFile
         val album = java.io.File(root, "album").apply { mkdir() }
