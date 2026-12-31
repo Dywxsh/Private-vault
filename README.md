@@ -50,6 +50,8 @@ Di **Pengaturan**, tombol **ⓘ** berada di atas sisi kanan kartu **Buat Backup*
 
 **Video dan animasi** — Pilih potongan video hingga 8 detik dengan pegangan kuning. Atur zoom, posisi, dan kecerahan sebelum menyimpan. GIF dan WebP animasi didukung hingga 24 MB pada perangkat yang kompatibel.
 
+**Filter HD** — Pada Android 13 ke atas, ketuk layar saat membuka foto, video, komik, atau PDF. Ketuk **HD** di kanan atas untuk mempertajam tepi, lalu ketuk lagi untuk membandingkan dengan tampilan asli. Pilihan berlaku selama penampil terbuka. Filter bekerja di perangkat, termasuk saat membuka file dari galeri. File asli dan hasil ekspor tetap sama. Detail yang hilang akibat blur berat tidak bisa dipulihkan oleh filter ini.
+
 **Berkas mirip** — Durasi sama atau tampilan serupa belum menjamin isi berkas sama. Tinjau pilihan sebelum menghapus. Pencarian hanya memeriksa foto dan video di perangkat. Isi komik tidak dipindai. Dalam setiap grup identik atau mirip, Astra Vault mengutamakan satu file di folder untuk dipertahankan. Jika beberapa file ada di folder, prioritas berikutnya adalah ukuran terbesar lalu tanggal terlama. Video yang hanya cocok durasinya perlu dipilih manual.
 
 Jika aplikasi tidak bisa membaca foto lama setelah pembaruan, pilih ulang foto lewat ikon pensil. Latar kartu tidak termasuk dalam cadangan `.dhikabak`.
