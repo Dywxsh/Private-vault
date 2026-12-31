@@ -58,8 +58,36 @@ import coil.request.ImageRequest
 
 internal data class CardBackground(
     val uri: String, val zoom: Float = 1f, val x: Float = .5f, val y: Float = .5f,
-    val bitmap: Bitmap? = null, val frames: List<ByteArray> = emptyList(), val animated: ByteArray? = null, val brightness: Float = 0f, val sharpness: Float = 0f
+    val bitmap: Bitmap? = null, val frames: List<ByteArray> = emptyList(), val animated: ByteArray? = null, val brightness: Float = 0f, val sharpness: Float = 0f,
+    val saturation: Float = 1f
 )
+
+internal fun readCardCrop(input: DataInputStream): CardBackground {
+    val first = input.readUTF()
+    val version = when (first) {
+        "astra-card-v4" -> 4
+        "astra-card-v3" -> 3
+        "astra-card-v2" -> 2
+        else -> 1
+    }
+    val light = if (version >= 2) input.readFloat().coerceIn(-1f, 1f) else 0f
+    val sharp = if (version >= 3) input.readFloat().coerceIn(0f, 1f) else 0f
+    val saturation = if (version >= 4) input.readFloat().coerceIn(0f, 2f) else 1f
+    val id = if (version >= 2) input.readUTF() else first
+    return CardBackground(id, input.readFloat(), input.readFloat(), input.readFloat(),
+        brightness = light, sharpness = sharp, saturation = saturation)
+}
+
+internal fun writeCardCrop(out: DataOutputStream, crop: CardBackground) {
+    out.writeUTF("astra-card-v4")
+    out.writeFloat(crop.brightness)
+    out.writeFloat(crop.sharpness)
+    out.writeFloat(crop.saturation)
+    out.writeUTF(crop.uri)
+    out.writeFloat(crop.zoom)
+    out.writeFloat(crop.x)
+    out.writeFloat(crop.y)
+}
 
 private fun photoRequest(ctx: Context, uri: String) = ImageRequest.Builder(ctx)
     .data(uri).size(2048).allowHardware(false)
@@ -78,11 +106,7 @@ internal object CardStore {
 
     private fun read(ctx: Context, file: File): CardBackground =
         DataInputStream(encrypted(ctx, file).openFileInput().buffered()).use { input ->
-            val first = input.readUTF()
-            val light = if (first == "astra-card-v2" || first == "astra-card-v3") input.readFloat().coerceIn(-1f,1f) else 0f
-            val sharp = if (first == "astra-card-v3") input.readFloat().coerceIn(0f,1f) else 0f
-            val id = if (first == "astra-card-v2" || first == "astra-card-v3") input.readUTF() else first
-            val crop = CardBackground(id, input.readFloat(), input.readFloat(), input.readFloat(), brightness = light, sharpness = sharp)
+            val crop = readCardCrop(input)
             if (crop.uri == "astra-animation-v1") {
                 val n = input.readInt()
                 require(n in 1..24_000_000)
@@ -114,13 +138,7 @@ internal object CardStore {
         pending.delete()
         try {
             DataOutputStream(encrypted(ctx, pending).openFileOutput().buffered()).use { out ->
-                out.writeUTF("astra-card-v3")
-                out.writeFloat(crop.brightness)
-                out.writeFloat(crop.sharpness)
-                out.writeUTF(crop.uri)
-                out.writeFloat(crop.zoom)
-                out.writeFloat(crop.x)
-                out.writeFloat(crop.y)
+                writeCardCrop(out, crop)
                 if (crop.animated != null) {
                     out.writeInt(crop.animated.size)
                     out.write(crop.animated)
@@ -222,10 +240,14 @@ internal fun CardPhoto(crop: CardBackground, modifier: Modifier, preview: Painte
     val moving = if (preview == null && crop.animated != null) cardPainter(crop.animated) else null
     if (moving != null && moving.state !is AsyncImagePainter.State.Success) return
     val painter = preview ?: moving ?: remember(image) { image?.let { BitmapPainter(it.asImageBitmap()) } } ?: return
+    val tint = remember(crop.saturation) {
+        if (crop.saturation == 1f) null else androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+            androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(crop.saturation) })
+    }
     Canvas(modifier.sharpen(crop.sharpness)) {
         val image = painter.intrinsicSize.cover(size, crop.zoom)
         translate((size.width - image.width) * crop.x, (size.height - image.height) * crop.y) {
-            with(painter) { draw(image) }
+            with(painter) { draw(image, colorFilter = tint) }
         }
         drawRect(shade(crop.brightness))
     }
@@ -263,6 +285,8 @@ private fun shade(value: Float) = if (value < 0) Color.Black.copy(-value*.85f) e
 
 @Composable
 private fun LightControl(crop: CardBackground, update: (CardBackground)->Unit) {
+    Text(tr("Intensitas warna") + " · " + "%.0f%%".format(crop.saturation * 100))
+    Slider(crop.saturation, { update(crop.copy(saturation = it)) }, valueRange = 0f..2f)
     Text(tr("Kecerahan") + " · " + "%+.0f%%".format(crop.brightness*100))
     Slider(crop.brightness,{ update(crop.copy(brightness = it)) },valueRange = -1f..1f)
     if (android.os.Build.VERSION.SDK_INT >= 33) {
@@ -483,8 +507,15 @@ private fun LoopEditor(uri: String, aspect: Float, cancel: () -> Unit, save: (Ca
                 contentAlignment = Alignment.Center) {
                 if (error) Text(tr("Video tidak bisa diputar. Periksa izin dan format file."))
                 else {
+                    val paint = remember(crop.saturation) {
+                        if (crop.saturation == 1f) null else android.graphics.Paint().apply {
+                            colorFilter = android.graphics.ColorMatrixColorFilter(
+                                android.graphics.ColorMatrix().apply { setSaturation(crop.saturation) })
+                        }
+                    }
                     androidx.compose.ui.viewinterop.AndroidView(
                         factory = { android.view.TextureView(it).also(player::setVideoTextureView) },
+                        update = { it.setLayerPaint(paint) },
                         modifier = Modifier.matchParentSize().sharpen(crop.sharpness).graphicsLayer {
                             if (video != Size.Zero && size.width > 0 && size.height > 0) {
                                 val shown = video.cover(size,crop.zoom)
