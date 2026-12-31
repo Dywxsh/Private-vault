@@ -171,7 +171,17 @@ class VaultRepository(private val ctx: Context) {
     }
 
     internal fun videoChannel(item: VaultFile): java.nio.channels.SeekableByteChannel {
-        require(item.type == MediaType.VIDEO && item.file.canonicalFile.toPath().startsWith(root.canonicalFile.toPath()))
+        require(item.type == MediaType.VIDEO)
+        return openMediaChannel(item)
+    }
+
+    internal fun comicChannel(item: VaultFile): java.nio.channels.SeekableByteChannel {
+        require(item.type == MediaType.COMIC && item.file.extension.lowercase() in setOf("cbz", "zip"))
+        return openMediaChannel(item)
+    }
+
+    private fun openMediaChannel(item: VaultFile): java.nio.channels.SeekableByteChannel {
+        require(item.file.canonicalFile.toPath().startsWith(root.canonicalFile.toPath()))
         val cipher = streaming
         val channel = item.file.inputStream().channel
         return try { cipher.newSeekableDecryptingChannel(channel, item.name.toByteArray()) }
