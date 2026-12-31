@@ -25,8 +25,8 @@ import androidx.compose.ui.graphics.Color
 
 internal var nightMode by androidx.compose.runtime.mutableStateOf(false)
 private fun tone(light: Long, night: Long) = Color(if (nightMode) night else light)
-val Bg get() = tone(0xFFF4FAFE, 0xFF0D1922)
-val Card get() = tone(0xFFEAF3FA, 0xFF192A36)
+val Bg get() = tone(0xFFDFEBF4, 0xFF0D1922)
+val Card get() = tone(0xFFE4EFF7, 0xFF192A36)
 val Card2 get() = tone(0xFFD2E5F1, 0xFF263C4A)
 val Line get() = tone(0xFF96B6CA, 0xFF496272)
 val Accent get() = tone(0xFF006A96, 0xFF83D4FC)
@@ -195,6 +195,13 @@ private fun additionalTranslations() = mapOf(
     "Edit" to listOf("Edit", "Editar", "Bearbeiten", "编辑", "編集"),
     "Jenis" to listOf("Type", "Tipo", "Typ", "类型", "種類"),
     "Folder" to listOf("Folder", "Carpeta", "Ordner", "文件夹", "フォルダ"),
+    "Folder asal" to listOf("Source folder", "Carpeta de origen", "Ursprungsordner", "来源文件夹", "元のフォルダ"),
+    "Grup duplikat" to listOf("Duplicate groups", "Grupos de duplicados", "Duplikatgruppen", "重复组", "重複グループ"),
+    "Disimpan" to listOf("Keep", "Conservar", "Behalten", "保留", "残す"),
+    "Cari file duplikat" to listOf("Find duplicate files", "Buscar duplicados", "Duplikate suchen", "查找重复文件", "重複ファイルを検索"),
+    "Dukungan & tips" to listOf("Support & tips", "Ayuda y consejos", "Hilfe & Tipps", "支持和提示", "サポートとヒント"),
+    "Pilih grup" to listOf("Select group", "Seleccionar grupo", "Gruppe auswählen", "选择分组", "グループ選択"),
+    "Sisakan satu file per grup" to listOf("Keep one file per group", "Conserva un archivo por grupo", "Eine Datei pro Gruppe behalten", "每组至少保留一个文件", "各グループに1つ残してください"),
     "Lokasi" to listOf("Location", "Ubicación", "Speicherort", "位置", "場所"),
     "Diubah" to listOf("Modified", "Modificado", "Geändert", "修改时间", "更新日"),
     "Dihapus" to listOf("Deleted", "Eliminado", "Gelöscht", "删除时间", "削除日"),
@@ -400,6 +407,27 @@ private fun additionalTranslations() = mapOf(
 )
 
 private val translations = additionalTranslations() + mapOf(
+    "Simpan cadangan di lokasi terpisah dan periksa bahwa salinannya bisa dipulihkan." to listOf("Keep backups separately and test restoring a copy.", "Guarda las copias por separado y prueba la restauración.", "Sicherung separat speichern und Wiederherstellung testen.", "请单独保存备份并测试恢复。", "バックアップは別の場所に保存し、復元をテストしてください。"),
+    "Bandingkan gambar sebelum menghapus. Durasi sama belum tentu berarti video sama. Pulihkan pilihan yang keliru dari Sampah." to listOf("Compare before deleting. Equal length alone does not prove a match. Restore mistakes from Trash.", "Compara antes de borrar. La duración no garantiza una copia. Recupera desde la papelera.", "Vor dem Löschen vergleichen. Gleiche Länge allein reicht nicht. Aus dem Papierkorb wiederherstellen.", "删除前先比较。时长相同不一定是同一个视频。可从回收站恢复。", "削除前に比較してください。同じ長さでも別の動画の場合があります。ゴミ箱から復元できます。"),
+    "Pilih Utama atau folder. Centang file, kembali untuk memilih dari folder lain, lalu tekan Kirim. Berikan password secara terpisah." to listOf("Choose Main or a folder. Select files across folders and tap Send. Share the password separately.", "Elige Principal o una carpeta. Selecciona archivos y pulsa Enviar. Comparte la contraseña por separado.", "Dateien im Hauptbereich oder in Ordnern wählen und senden. Passwort separat teilen.", "选择主目录或文件夹。跨文件夹选择文件并发送。请另行分享密码。", "メインまたはフォルダでファイルを選び送信。パスワードは別途共有してください。"),
+    "Cubit dengan dua jari untuk memperbesar tanpa jeda. Ketuk dua kali saat diperbesar untuk kembali." to listOf("Pinch to zoom during playback. Double tap to reset zoom.", "Amplía con dos dedos sin pausar. Toca dos veces para restablecer.", "Mit zwei Fingern beim Abspielen zoomen. Doppeltippen zum Zurücksetzen.", "双指缩放不会暂停播放。双击恢复。", "再生中にピンチで拡大し、ダブルタップで戻します。"),
+    "Buka Folder saya, lalu pilih ikon urutan. Folder baru muncul di kiri sampai Beranda disegarkan atau ditinggalkan." to listOf("Tap Sort in My folders. New folders stay left until you refresh or leave Home.", "Pulsa Ordenar en Mis carpetas. Las nuevas quedan a la izquierda hasta actualizar o salir del inicio.", "In Meine Ordner sortieren. Neue Ordner bleiben bis zum Aktualisieren oder Verlassen links.", "在我的文件夹中排序。新文件夹会在刷新或离开首页前显示在左侧。", "マイフォルダで並べ替えます。新規フォルダは更新またはホームを離れるまで左に表示されます。"),
+    "Ketuk pensil di kartu. Pilih video, atur awal dan durasi, lalu cubit atau geser pratinjau dan simpan." to listOf("Tap the pencil, pick a video and set its start and length. Pinch or drag, then save.", "Pulsa el lápiz, elige un vídeo y ajusta el inicio y la duración. Amplía o arrastra y guarda.", "Stift antippen, Video wählen, Start und Dauer einstellen. Mit zwei Fingern zoomen, verschieben und speichern.", "点击铅笔，选择视频并调整起点和时长。双指缩放或拖动后保存。", "鉛筆から動画を選び、開始位置と長さを調整。拡大や移動後に保存します。"),
+    "Latar kartu" to listOf("Card background", "Fondo de tarjeta", "Kartenhintergrund", "卡片背景", "カードの背景"),
+    "Panduan fitur & tips" to listOf("Guide & tips", "Guía y consejos", "Anleitung und Tipps", "功能指南与技巧", "使い方とヒント"),
+    "File terbanyak" to listOf("Most files", "Más archivos", "Meiste Dateien", "文件最多", "ファイル数順"),
+    "Terlama" to listOf("Oldest", "Más antiguos", "Älteste", "最早", "古い順"),
+    "Terbaru" to listOf("Newest", "Más recientes", "Neueste", "最新", "新しい順"),
+    "Pindahkan ke Sampah?" to listOf("Move to Trash?", "¿Mover a la papelera?", "In den Papierkorb verschieben?", "移至回收站？", "ゴミ箱に移動しますか？"),
+    "Dilewati" to listOf("Skipped", "Omitidos", "Übersprungen", "已跳过", "スキップ"),
+    "pasangan" to listOf("pairs", "pares", "Paare", "对", "組"),
+    "Durasi" to listOf("Duration", "Duración", "Dauer", "时长", "長さ"),
+    "Durasi sama" to listOf("Same duration", "Misma duración", "Gleiche Dauer", "时长相同", "同じ長さ"),
+    "Mirip" to listOf("Similar", "Similares", "Ähnlich", "相似", "類似"),
+    "Identik" to listOf("Identical", "Idénticos", "Identisch", "完全相同", "同一"),
+    "Cari duplikat" to listOf("Find duplicates", "Buscar duplicados", "Duplikate finden", "查找重复项", "重複を検索"),
+    "Tidak tersedia" to listOf("Unavailable", "No disponible", "Nicht verfügbar", "不可用", "利用不可"),
+    "Penyimpanan internal" to listOf("Internal storage", "Almacenamiento interno", "Interner Speicher", "内部存储", "内部ストレージ"),
     "Selamat datang" to listOf("Welcome", "Te damos la bienvenida", "Willkommen", "欢迎", "ようこそ"),
     "File belum dicadangkan" to listOf("Files to back up", "Sin copia", "Noch zu sichern", "待备份文件", "未バックアップ"),
     "Backup penuh" to listOf("Full backup", "Copia completa", "Vollsicherung", "完整备份", "完全バックアップ"),
@@ -560,6 +588,9 @@ private val translations = additionalTranslations() + mapOf(
     "Jenis file" to listOf("File type", "Tipo de archivo", "Dateityp", "文件类型", "ファイル形式"),
     "Naik" to listOf("Ascending", "Ascendente", "Aufsteigend", "升序", "昇順"),
     "Turun" to listOf("Descending", "Descendente", "Absteigend", "降序", "降順"),
+    "Intensitas warna" to listOf("Color intensity", "Intensidad del color", "Farbintensität", "色彩强度", "色の強さ"),
+    "Kecerahan" to listOf("Brightness", "Brillo", "Helligkeit", "亮度", "明るさ"),
+    "Ketajaman" to listOf("Sharpness", "Nitidez", "Schärfe", "锐度", "シャープネス"),
     "Terlama dulu" to listOf("Oldest first", "Más antiguos primero", "Älteste zuerst", "最早优先", "古い順"),
     "Terbaru dulu" to listOf("Newest first", "Más recientes primero", "Neueste zuerst", "最新优先", "新しい順"),
     "Terkecil dulu" to listOf("Smallest first", "Más pequeños primero", "Kleinste zuerst", "最小优先", "小さい順"),

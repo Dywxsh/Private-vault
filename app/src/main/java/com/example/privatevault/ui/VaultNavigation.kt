@@ -69,7 +69,7 @@ internal val glassBrush get() = Brush.verticalGradient(listOf(
 ))
 
 @Composable
-internal fun rememberDockFrost(): DockFrost {
+internal fun rememberDockFrost(blurDp: Int = 6): DockFrost {
     if (android.os.Build.VERSION.SDK_INT < 31) return DockFrost(Modifier, Modifier, false)
     val page = rememberGraphicsLayer()
     val strip = rememberGraphicsLayer()
@@ -80,7 +80,7 @@ internal fun rememberDockFrost(): DockFrost {
         dock = Rect(pos.x, pos.y, pos.x + it.size.width, pos.y + it.size.height)
     }
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val radius = with(density) { 6.dp.toPx() }
+    val radius = with(density) { blurDp.dp.toPx() }
     val effect = remember(radius) { BlurEffect(radius, radius, TileMode.Clamp) }
     val source = Modifier.onGloballyPositioned { origin = it.positionInRoot() }.drawWithContent {
         if (dock.isEmpty || !drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
@@ -124,7 +124,23 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
         .then(if (nightMode) Modifier.shadow(7.dp, CircleShape) else Modifier).background(glass, CircleShape)
         .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.9f), Color.White.copy(.32f), Accent.copy(.38f))), CircleShape),
         shape = CircleShape, color = Color.Transparent) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 9.dp).selectableGroup(),
+        val slot = destinations.indexOfFirst { it.first == screen }
+        val position by animateFloatAsState(slot.coerceAtLeast(0).toFloat(),
+            spring(dampingRatio = .82f, stiffness = 420f), label = "Glass position")
+        val tint = Accent
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 9.dp).drawBehind {
+            if (slot >= 0) {
+                val width = (size.width - 54.dp.toPx()) / 4
+                val bridge = (position - 1f).coerceIn(0f,1f)
+                val x = position * width + bridge * 54.dp.toPx()
+                val stretch = kotlin.math.abs(position-slot).coerceAtMost(1f)*width*.10f
+                val point = Offset(x+2.dp.toPx()-stretch,1.dp.toPx())
+                val area = androidx.compose.ui.geometry.Size(width-4.dp.toPx()+2*stretch,size.height-2.dp.toPx())
+                val radius = CornerRadius(area.height/2)
+                drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(.52f),tint.copy(.16f),Color.White.copy(.24f))),point,area,radius)
+                drawRoundRect(Color.White.copy(.55f),point,area,radius,style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+            }
+        }.selectableGroup(),
             verticalAlignment = Alignment.CenterVertically) {
             destinations.forEachIndexed { index, (page, label, icon) ->
                 if (index == 2) {
@@ -144,7 +160,7 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                                     Color(0xFF376CF7), Color(0xFF102852))), CircleShape)
                                 .border(1.dp, Color.White.copy(.85f), CircleShape)) {
                                 androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(
-                                    com.example.privatevault.R.drawable.vault_mark), tr("Buka sambutan liburan"), Modifier.size(36.dp))
+                                    com.example.privatevault.R.drawable.vault_mark), tr("Buka sambutan liburan"), Modifier.size(34.dp).offset(y = (-1).dp))
                             }
                         }
                     }
@@ -156,34 +172,8 @@ internal fun VaultNavigation(frost: DockFrost, screen: Screen, select: (Screen) 
                     label = "Tab lift"
                 )
                 val ink = if (active) Accent else MaterialTheme.colorScheme.onSurface.copy(alpha = .88f)
-                var pulse by remember { mutableIntStateOf(0) }
-                val spread = remember { Animatable(0f) }
-                LaunchedEffect(pulse) {
-                    if (pulse > 0) {
-                        spread.snapTo(0f)
-                        spread.animateTo(1f, tween(185, easing = LinearOutSlowInEasing))
-                    }
-                }
-                val highlight = Accent
-                Column(Modifier.weight(1f).clip(CircleShape).drawBehind {
-                    val phase = if (active && pulse == 0) 1f else spread.value
-                    val width = (size.width - 4.dp.toPx()).coerceAtLeast(0f) * phase
-                    val height = size.height - 4.dp.toPx()
-                    if (width > 2.dp.toPx()) {
-                        val origin = Offset((size.width - width) / 2f, 2.dp.toPx())
-                        val area = androidx.compose.ui.geometry.Size(width, height)
-                        val radius = CornerRadius(height / 2)
-                        val power = (.42f * (1f - phase) + emphasis).coerceIn(0f, 1f)
-                        drawRoundRect(Brush.verticalGradient(listOf(
-                            Color.White.copy(.44f * power), highlight.copy(.12f * power),
-                            highlight.copy(.24f * power), Color.White.copy(.16f * power)
-                        )), origin, area, radius)
-                        drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(.8f * power),
-                            highlight.copy(.26f * power), Color.White.copy(.38f * power))),
-                            origin, area, radius, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
-                    }
-                }.selectable(active, interactionSource = remember { MutableInteractionSource() },
-                    indication = null, role = Role.Tab) { pulse++; if (!active) select(page) }
+                Column(Modifier.weight(1f).clip(CircleShape).selectable(active, interactionSource = remember { MutableInteractionSource() },
+                    indication = null, role = Role.Tab) { if (!active) select(page) }
                     .heightIn(min = 52.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
                     Icon(icon, null, tint = ink, modifier = Modifier.graphicsLayer {

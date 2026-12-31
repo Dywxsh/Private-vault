@@ -1,6 +1,10 @@
 package com.example.privatevault
 
 import android.os.Bundle
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
@@ -46,6 +50,7 @@ sealed interface Screen {
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FailureReport.install(applicationContext)
         loadLanguage(this)
         // Blokir screenshot & thumbnail di recent apps
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
@@ -137,10 +142,41 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 var clipboard by remember { mutableStateOf<List<VaultFile>>(emptyList()) }
+                var intro by androidx.compose.runtime.saveable.rememberSaveable {
+                    mutableStateOf(android.animation.ValueAnimator.areAnimatorsEnabled())
+                }
                 if (locked) {
-                    LockScreen(pm) { locked = false }
+                    if (intro) {
+                        val scale = remember { androidx.compose.animation.core.Animatable(.60f) }
+                        val fade = remember { androidx.compose.animation.core.Animatable(1f) }
+                        LaunchedEffect(Unit) {
+                            scale.animateTo(.86f, androidx.compose.animation.core.tween(540))
+                            launch { scale.animateTo(1f, androidx.compose.animation.core.tween(300)) }
+                            fade.animateTo(0f, androidx.compose.animation.core.tween(300))
+                            intro = false
+                        }
+                        Box(Modifier.fillMaxSize().background(Color.White), contentAlignment = Alignment.Center) {
+                            if (fade.value < 1f) {
+                                Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - fade.value }) {
+                                    LockScreen(pm, interactive = false) {}
+                                }
+                            }
+                            // Draw the full vector at its final size. Never enlarge a raster frame.
+                            androidx.compose.foundation.Image(
+                                androidx.compose.ui.res.painterResource(R.drawable.vault_mark), null,
+                                Modifier.size(178.dp).graphicsLayer {
+                                    scaleX = scale.value
+                                    scaleY = scale.value
+                                    alpha = fade.value
+                                })
+                        }
+                    } else LockScreen(pm) { locked = false }
                 } else {
+                    PendingReport()
                     val catalog = remember(repo, version) { VaultCatalog() }
+                    val gridSearch = remember((screen as? Screen.View)?.back ?: screen) { FolderQuery() }
+                    val comicShelf = remember { ComicShelf() }
+                    DisposableEffect(comicShelf) { onDispose { comicShelf.close() } }
                     val homeScroll = androidx.compose.foundation.lazy.rememberLazyListState()
                     val stripScroll = androidx.compose.foundation.lazy.rememberLazyListState()
                     val directoryScroll = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -165,7 +201,7 @@ class MainActivity : FragmentActivity() {
                         Box(Modifier.fillMaxSize().then(frost?.source ?: Modifier).then(viewport).skyBackdrop()) {
                             when (val s = screen) {
                                 Screen.Home -> HomeScreen(repo, version,
-                                    { screen = Screen.Folder(it) },
+                                    { TabMemory.set(it.absolutePath, null); screen = Screen.Folder(it) },
                                     { file, files -> screen = Screen.View(files, files.indexOfFirst { it.file == file.file }.coerceAtLeast(0), Screen.Home) },
                                     { screen = Screen.Fav }, { screen = Screen.Settings }, { screen = Screen.Trash }, { screen = Screen.RootFiles }, changed,
                                     showBottomNav = false,
@@ -181,7 +217,7 @@ class MainActivity : FragmentActivity() {
                                     },
                                     changed, rootScrollIndex, rootScrollOffset, rootFiles = true, requestImport = requestImport, onImportHandled = { requestImport = false }, onHome = { screen = Screen.Home }, onRootFiles = { screen = Screen.RootFiles },
                                     onFav = { screen = Screen.Fav }, onSettings = { screen = Screen.Settings },
-                                    catalog = catalog, clipboard = clipboard, onClipboardChange = { clipboard = it }, showBottomNav = false)
+                                    queryState = gridSearch, catalog = catalog, clipboard = clipboard, onClipboardChange = { clipboard = it }, showBottomNav = false)
                                 Screen.Fav -> FolderScreen(repo, null, version, { screen = Screen.Home },
                                     { file, files, index, offset ->
                                         favScrollIndex = index; favScrollOffset = offset
@@ -189,17 +225,17 @@ class MainActivity : FragmentActivity() {
                                     },
                                     changed, favScrollIndex, favScrollOffset, onHome = { screen = Screen.Home }, onRootFiles = { screen = Screen.RootFiles },
                                     onFav = { screen = Screen.Fav }, onSettings = { screen = Screen.Settings },
-                                    catalog = catalog, clipboard = clipboard, onClipboardChange = { clipboard = it }, showBottomNav = false)
+                                    queryState = gridSearch, catalog = catalog, clipboard = clipboard, onClipboardChange = { clipboard = it }, showBottomNav = false)
                                 is Screen.Folder -> FolderScreen(repo, s.dir, version, { screen = Screen.Home },
                                     { file, files, index, offset ->
                                         folderScrollIndex = index; folderScrollOffset = offset
                                         screen = Screen.View(files, files.indexOfFirst { it.file == file.file }.coerceAtLeast(0), s)
                                     }, changed, folderScrollIndex, folderScrollOffset,
-                                    catalog = catalog, clipboard = clipboard, onClipboardChange = { clipboard = it }, showBottomNav = false)
-                                Screen.Search -> SearchScreen(searchState, repo, version, { searchState.reset(); screen = Screen.Home }, changed, { screen = Screen.Folder(it) }) { file, files ->
+                                    queryState = gridSearch, catalog = catalog, clipboard = clipboard, onClipboardChange = { clipboard = it }, showBottomNav = false)
+                                Screen.Search -> SearchScreen(searchState, repo, version, { searchState.reset(); screen = Screen.Home }, changed, { TabMemory.set(it.absolutePath, null); screen = Screen.Folder(it) }) { file, files ->
                                     screen = Screen.View(files, files.indexOfFirst { it.file == file.file }.coerceAtLeast(0), Screen.Search)
                                 }
-                                is Screen.View -> ViewerScreen(repo, s.files, s.index, { screen = s.back }, changed,
+                                is Screen.View -> ViewerScreen(comicShelf, repo, s.files, s.index, { screen = s.back }, changed,
                                     onPageChanged = { if (s.back == Screen.Search) searchState.lastViewedPath = it.file.absolutePath })
                             }
                         }
@@ -223,6 +259,7 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FailureReport.install(applicationContext)
         loadLanguage(this)
         nightMode = getSharedPreferences("appearance", 0).getBoolean("dark", false)
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -244,12 +281,17 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
             VaultTheme {
                 val insets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
                 val pager = androidx.compose.foundation.pager.rememberPagerState { sources.size }
+                var hd by remember { mutableStateOf(false) }
                 Box(Modifier.fillMaxSize()) {
                     androidx.compose.foundation.pager.HorizontalPager(pager,
-                        Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(insets)) { index ->
+                        Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(insets),
+                        beyondViewportPageCount = if (intent.type?.startsWith("image/") == true) 1 else 0) { index ->
                         var controls by remember { mutableStateOf(true) }
                         Box(Modifier.fillMaxSize(), Alignment.Center) {
-                            Preview(sources[index], pager.currentPage == index, controls) { controls = it }
+                            CompositionLocalProvider(LocalHd provides (hd && index == pager.settledPage)) {
+                                Preview(sources[index], isVideoPageReady(index, pager.currentPage, pager.settledPage), controls) { controls = it }
+                            }
+                            if (controls) HdToggle(hd, Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 66.dp)) { hd = it }
                         }
                     }
                     OpsHost(PreviewOps)
@@ -281,6 +323,7 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
         // Do not gate animated WebP on a still-bitmap bounds probe.
         val drawable = try {
             ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 if (info.mimeType != "image/webp") throw PreviewError(tr("Format WebP tidak valid."))
                 val size = info.size
                 checkDimensions(size.width, size.height)
@@ -393,10 +436,10 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
             video -> {
                 val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
                     android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                VideoPlayer(uri, "external:$uri", active, controls, showControls, landscape) {
+                VideoPlayer(uri, "external:$uri", active, controls, showControls, landscape, onToggleOrientation = {
                     requestedOrientation = if (landscape) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                         else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                }
+                })
             }
             file == null -> CircularProgressIndicator()
             file.extension in setOf("cbz", "cbr", "pdf") -> CbzReader(file, null, null, vertical, {
@@ -423,4 +466,84 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
             }
         }
     }
+}
+
+// Only the newest sanitized stack is retained, outside Android backup.
+private object FailureReport {
+    private var installed = false
+    private fun file(ctx: android.content.Context) = java.io.File(ctx.noBackupFilesDir,"last-failure.json")
+    @Synchronized fun install(ctx: android.content.Context) {
+        if (installed) return
+        val previous = Thread.getDefaultUncaughtExceptionHandler() ?: return
+        installed = true
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try { record(ctx,error) } finally { previous.uncaughtException(thread,error) }
+        }
+    }
+    fun record(ctx: android.content.Context, error: Throwable) {
+        runCatching {
+            val cause = generateSequence(error) { it.cause }.take(6).last()
+            val trace = cause.stackTrace.take(22).joinToString("\n") {
+                "${it.className}.${it.methodName}:${it.lineNumber}"
+            }
+            val mem = android.app.ActivityManager.MemoryInfo()
+            ctx.getSystemService(android.app.ActivityManager::class.java)?.getMemoryInfo(mem)
+            val data = org.json.JSONObject().put("version",ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName)
+                .put("device", "${Build.MANUFACTURER} ${Build.MODEL}".take(100))
+                .put("sdk",Build.VERSION.SDK_INT).put("ramMB",mem.totalMem/1048576)
+                .put("abi",Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown")
+                .put("error",cause.javaClass.name.take(180)).put("trace",trace.take(3000))
+            file(ctx).writeText(data.toString())
+        }
+    }
+    fun read(ctx: android.content.Context) = runCatching {
+        val f = file(ctx)
+        if (f.isFile && f.length() in 1..8192 && System.currentTimeMillis()-f.lastModified() < 7*86400000L)
+            f.readText().also { org.json.JSONObject(it) }
+        else { f.delete(); null }
+    }.getOrNull()
+    fun discard(ctx: android.content.Context) { file(ctx).delete() }
+
+    fun send(data: String): Boolean = runCatching {
+        val http = java.net.URL("https://astravaultapp.pages.dev/api/crash").openConnection() as java.net.HttpURLConnection
+        try {
+            http.instanceFollowRedirects = false
+            http.connectTimeout = 7000
+            http.readTimeout = 10000
+            http.requestMethod = "POST"
+            http.setRequestProperty("Content-Type","application/json")
+            http.doOutput = true
+            http.outputStream.use { it.write(data.toByteArray()) }
+            http.responseCode == 201 && http.getHeaderField("X-Astra-Report") == "stored"
+        } finally { http.disconnect() }
+    }.getOrDefault(false)
+}
+
+@Composable
+private fun PendingReport() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    var pending by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { pending = withContext(Dispatchers.IO) { FailureReport.read(ctx) } }
+    val data = pending ?: return
+    fun discard() { if (!busy) { FailureReport.discard(ctx); pending = null } }
+    AlertDialog(onDismissRequest = { discard() }, title = { Text("Laporkan masalah?") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text("Astra Vault mengalami masalah. Jika kamu setuju, data berikut dikirim secara privat ke pengembang lewat Cloudflare. Tanpa isi brankas atau PIN.")
+            Text(org.json.JSONObject(data).toString(2).replace("\\n","\n"),style = MaterialTheme.typography.bodySmall)
+            TextButton({ ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://astravaultapp.pages.dev/privasi")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Kebijakan privasi") }
+            if (failed) Text("Belum terkirim. Coba lagi nanti atau hapus laporan.")
+        } },
+        dismissButton = { TextButton({ discard() },enabled = !busy) { Text("Hapus laporan") } },
+        confirmButton = { TextButton(enabled = !busy,onClick = {
+            busy = true
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { FailureReport.send(data) }
+                busy = false
+                failed = !ok
+                if (ok) { discard(); Toast.makeText(ctx,"Laporan terkirim",Toast.LENGTH_SHORT).show() }
+            }
+        }) { Text(if (busy) "Mengirim…" else "Kirim laporan") } })
 }

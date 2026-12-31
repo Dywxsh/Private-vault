@@ -8,7 +8,7 @@
     <img src="https://img.shields.io/badge/Enkripsi-AES--256-65F4C4?style=flat-square&amp;labelColor=102538" alt="Enkripsi AES-256">
   </p>
   <a href="https://github.com/Dywxsh/Private-vault/releases/latest"><img src="https://img.shields.io/badge/Unduh_APK_Terbaru-65F4C4?style=for-the-badge&amp;logo=android&amp;logoColor=091522" alt="Unduh APK terbaru"></a>
-  <p><a href="https://astravaultapp.pages.dev/">Situs resmi</a> · <a href="#panduan-menu">Panduan</a> · <a href="#pemasangan-dan-pembaruan">Instalasi</a> · <a href="#dukungan">Dukungan</a></p>
+  <p><a href="https://astravaultapp.pages.dev/">Situs resmi</a> · <a href="#panduan-menu">Panduan</a> · <a href="#pemasangan-dan-pembaruan">Instalasi</a> · <a href="#dukungan--tips">Dukungan</a></p>
 </div>
 
 ## Tentang proyek
@@ -30,9 +30,11 @@ Dikembangkan oleh **Dywxsh**, Astra Vault menyimpan media terenkripsi di perangk
 | **Beranda** | Cari file, tag, atau folder. Buka **Favorit** di bawah kartu atau saring **Media terbaru** menurut jenis file. |
 | **Nama serupa** | Di pencarian Beranda, aktifkan **Nama serupa** tanpa kata kunci untuk melihat semua kelompok. Misalnya, `foto.jpg`, `foto_1.jpg` dan `foto (2).jpg` dikelompokkan menurut nama dan ekstensi. Periksa folder asal dan isi sebelum menghapus file. |
 | **Folder saya** | Ketuk **Lihat semua**. Geser sedikit ke kanan untuk mengganti nama atau menghapus folder. Tekan lama untuk memilih beberapa folder. |
-| **Utama & Favorit** | Tekan lama file untuk mulai memilih. Ketuk **Pilih semua** lagi untuk mengosongkan pilihan sambil tetap dalam mode seleksi. |
+| **Utama & Favorit** | Tampilan awal menampilkan **Semua**. Tekan lama file untuk mulai memilih. Ketuk **Pilih semua** lagi untuk mengosongkan pilihan sambil tetap dalam mode seleksi. |
 | **Kelola tag** | Pilih beberapa foto sekaligus, lalu tambahkan tag seperti `pantai`. Pencarian memakai tag yang kamu berikan tanpa menganalisis gambar. |
 | **Pembaca komik** | Pilih **Geser** atau **Gulir**, gunakan penggeser halaman di bawah, lalu ketuk ikon unduh untuk menyimpan satu atau semua halaman. |
+| **Cari file duplikat** | Pilih Foto, Video, atau Semua. Geser kelompok ke samping dan ketuk thumbnail untuk memeriksa nama serta folder. Angka menunjukkan jumlah grup. Hapus centang pada salinan yang ingin disimpan sebelum mengonfirmasi pemindahan ke Sampah. |
+| **Penyimpanan internal** | Lingkaran menampilkan total ruang yang dipakai. Batang menunjukkan data lainnya (biru muda), Astra Vault (biru tua), dan ruang kosong (abu-abu). |
 | **Sampah** | Tekan lama satu file, lalu ketuk **Pilih semua** untuk memulihkan atau menghapus banyak file. Ketuk lagi untuk mengosongkan pilihan tanpa keluar dari mode seleksi. |
 | **Pengaturan** | Kelola keamanan, cadangan, berbagi, dan pembaruan. **Bahasa** berada di atas nomor versi. |
 
@@ -45,6 +47,16 @@ Di **Pengaturan**, tombol **ⓘ** berada di atas sisi kanan kartu **Buat Backup*
 **Mengganti bahasa** — Buka **Pengaturan → Bahasa**, pilih bahasa Indonesia, Inggris, Spanyol, Jerman, Mandarin sederhana, atau Jepang, lalu ketuk **Simpan** dalam bahasa yang dipilih. Pilihan ini tetap berlaku saat aplikasi dibuka kembali. Nama file, folder, dan tag tetap seperti yang kamu buat. Catatan rilis mengikuti bahasa penulisnya.
 
 **Mengganti latar kartu** — Ketuk ikon pensil pada kartu **Brankas saya**, geser atau cubit foto untuk mengatur bagian yang terlihat, lalu simpan. Ikon palet mengatur warna tulisan. Astra Vault menyimpan salinan gambar terenkripsi di perangkat agar latar tetap muncul meskipun foto asli dipindahkan.
+
+**Video dan animasi** — Pilih potongan video hingga 8 detik dengan pegangan kuning. Atur zoom, posisi, dan kecerahan sebelum menyimpan. GIF dan WebP animasi didukung hingga 24 MB pada perangkat yang kompatibel.
+
+**Filter HD** — Ketuk layar lalu pilih **HD** di kanan atas. Foto, halaman komik statis dan PDF mendapat peningkatan kontras serta penajaman tepi di latar belakang. Video, animasi dan halaman beresolusi sangat besar memakai penyesuaian kontras dan warna yang lebih ringan. Ketuk lagi untuk membandingkan. Filter bekerja di perangkat selama penampil terbuka, termasuk saat membuka file dari galeri. File asli dan hasil ekspor tetap sama. Filter tidak bisa mengembalikan detail yang sudah hilang.
+
+**Warna latar kartu** — Atur **Intensitas warna** saat memilih foto, animasi atau video. Nilai 100% mempertahankan warna asli, 0% menghasilkan hitam putih, dan nilai di atas 100% memperkuat warna. Pratinjau langsung mengikuti penggeser.
+
+**Urutan file** — Di dalam folder, Utama atau Favorit, ketuk arah atau kriteria di **Urutkan**. Daftar langsung mengikuti pilihanmu. Tutup panel dengan tombol silang atau geser ke bawah.
+
+**Berkas mirip** — Durasi sama atau tampilan serupa belum menjamin isi berkas sama. Tinjau pilihan sebelum menghapus. Pencarian hanya memeriksa foto dan video di perangkat. Isi komik tidak dipindai. Dalam setiap grup identik atau mirip, Astra Vault mengutamakan satu file di folder untuk dipertahankan. Jika beberapa file ada di folder, prioritas berikutnya adalah ukuran terbesar lalu tanggal terlama. Video yang hanya cocok durasinya perlu dipilih manual.
 
 Jika aplikasi tidak bisa membaca foto lama setelah pembaruan, pilih ulang foto lewat ikon pensil. Latar kartu tidak termasuk dalam cadangan `.dhikabak`.
 
@@ -59,7 +71,7 @@ Jika aplikasi tidak bisa membaca foto lama setelah pembaruan, pilih ulang foto l
 
 Pembaca mendukung CBZ, ZIP berisi gambar, serta CBR tanpa kata sandi. CBR memerlukan ruang sementara untuk menyiapkan halaman. Arsip yang hanya berisi dokumen atau folder kosong tidak bisa ditampilkan. PDF masuk kategori **Komik**. Geser untuk berganti halaman PDF dan cubit layar untuk memperbesar tampilan.
 
-Untuk komik bergambar, Astra Vault mengurutkan nomor halaman secara alami, sehingga halaman 2 muncul sebelum 10. Pembaca menyiapkan halaman terdekat saat kamu berhenti menggulir. Sampul menggunakan satu bingkai agar daftar koleksi tidak memutar banyak animasi.
+Untuk komik bergambar, Astra Vault mengurutkan nomor halaman secara alami, sehingga halaman 2 muncul sebelum 10. Untuk CBZ dan ZIP standar di brankas, pembaca mengambil daftar halaman tanpa menyalin seluruh arsip. Halaman yang kamu tuju diprioritaskan saat kamu menggeser, termasuk ketika halaman sebelumnya masih dimuat. Halaman yang sudah disiapkan bisa dipakai lagi selama sesi brankas, dengan batas memori dan ruang sementara. Arsip khusus seperti ZIP64 memakai jalur pembacaan biasa. Sampul menggunakan satu bingkai agar daftar koleksi tidak memutar banyak animasi.
 
 Untuk menyimpan halaman, ketuk tombol unduh dan pilih **Halaman** diikuti nomor halaman atau **Semua halaman**. Contohnya, halaman ketiga `Senja.cbz` dengan format WebP akan tersimpan sebagai `Senja-0003.webp`. Pilih lokasi yang hanya dapat diakses orang yang kamu izinkan.
 
@@ -149,7 +161,16 @@ Kotlin dan Jetpack Compose membentuk antarmuka Android. Media3 menangani video, 
 
 </details>
 
-## Dukungan
+## Diagnostik opsional
+
+Jika aplikasi berhenti karena exception yang tidak tertangani, periksa laporan setelah membuka brankas. Pilih **Hapus laporan** atau **Kirim laporan**. Hanya laporan terakhir disimpan lokal, hingga pemeriksaan pertama setelah tujuh hari. Laporan dikirim lewat HTTPS ke Cloudflare Pages Functions dan disimpan secara privat di D1. Laporan yang lebih lama dari 30 hari dihapus pada pengiriman berikutnya.
+
+Laporan mencakup versi aplikasi, produsen dan model, SDK Android, RAM, ABI, jenis exception serta jejak kode dengan nomor baris jika tersedia. Pesan exception, nama file, isi brankas, PIN dan ID unik perangkat tidak disertakan. Cloudflare memproses informasi koneksi termasuk IP. Lihat [kebijakan privasi](https://astravaultapp.pages.dev/privasi). Gunakan mapping R8 dari build yang sama untuk membaca jejak rilis. Simpan artefak `r8-mapping-<versi>-<kode>` dari GitHub Actions sebelum masa simpannya habis.
+
+## Dukungan & tips
+
+Buka **Pengaturan → Dukungan & tips** untuk [mendukung Astra Vault](https://sociabuzz.com/dywxsh), membaca panduan fitur, mengunjungi situs resmi, atau melihat [FAQ](https://astravaultapp.pages.dev/hubungi).
+
 
 Laporkan masalah melalui [Issues](https://github.com/Dywxsh/Private-vault/issues) dengan versi aplikasi, versi Android, langkah untuk mengulang masalah, dan hasil yang terlihat. Jangan lampirkan PIN, kata sandi atau file pribadi. Untuk laporan privat, ikuti [panduan keamanan Astra Vault](https://astravaultapp.pages.dev/keamanan).
 

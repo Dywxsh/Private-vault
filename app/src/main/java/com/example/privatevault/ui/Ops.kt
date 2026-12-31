@@ -142,7 +142,7 @@ internal fun importInto(repo: VaultRepository, folder: java.io.File, uris: List<
     val move = repo.moveOriginals
     Ops.start("Mengimpor file") { report ->
         val job = currentCoroutineContext()[Job]
-        val r = repo.import(folder, uris, move, shouldContinue = { job?.isActive == true }) { done, total, name ->
+        val r = repo.import(folder, uris, move, shouldContinue = { job?.isActive == true }, onBytes = report) { done, total, name ->
             val count = "$done ${tr("dari")} $total"
             report(done.toFloat() / total.coerceAtLeast(1), if (name.isBlank()) count else "$count · $name")
         }
@@ -231,6 +231,8 @@ fun OpsHost(ops: TransferOps = Ops) {
         view.keepScreenOn = title != null // jaga layar tetap menyala selama backup/pemulihan
         onDispose { view.keepScreenOn = false }
     }
+    val shown = androidx.compose.animation.core.animateFloatAsState(
+        if (title == null) 0f else ops.progress, androidx.compose.animation.core.tween(120), label = "Transfer progress")
     if (title != null && ops.progressVisible) {
         VaultDialog(onDismissRequest = {}, title = {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -240,8 +242,8 @@ fun OpsHost(ops: TransferOps = Ops) {
         },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LinearProgressIndicator(progress = { ops.progress }, modifier = Modifier.fillMaxWidth(), color = Accent)
-                    Text("${(ops.progress * 100).toInt()}% · ${ops.detail}", color = Muted, fontSize = 13.sp, maxLines = 2)
+                    LinearProgressIndicator(progress = { shown.value }, modifier = Modifier.fillMaxWidth(), color = Accent)
+                    Text("${(shown.value * 100).toInt()}% · ${ops.detail}", color = Muted, fontSize = 13.sp, maxLines = 2)
                     Text(tr("Jangan tutup aplikasi sampai selesai."), color = Muted, fontSize = 12.sp)
                 }
             },
@@ -251,7 +253,7 @@ fun OpsHost(ops: TransferOps = Ops) {
             },
             dismissButton = { CancelButton(tr("Batalkan")) { ops.cancel() } })
     } else if (title != null) {
-        ProgressChip("$title · ${ops.detail}", ops.progress) { ops.showProgress() }
+        ProgressChip("$title · ${ops.detail}", shown.value) { ops.showProgress() }
     } else if (result != null) {
         VaultDialog(onDismissRequest = { ops.result = null }, title = { Text(if (result.startsWith(tr("Gagal"))) tr("Gagal") else tr("Selesai")) }, text = { Text(result, color = MaterialTheme.colorScheme.onSurface) },
             confirmButton = {

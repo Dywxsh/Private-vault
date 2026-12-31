@@ -8,6 +8,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,13 +60,18 @@ fun sortFiles(list: List<VaultFile>, spec: SortSpec, typeRank: (VaultFile) -> In
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SortSheet(current: SortSpec, onChange: (SortSpec) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = glassTint, shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Card.copy(alpha = .96f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)) {
         FrostWindow()
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
-            Text(tr("Urutkan"), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Urutkan"), Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, tr("Tutup")) }
+            }
             Spacer(Modifier.height(14.dp))
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card).padding(4.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card2).padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 listOf(true to ("Naik" to Icons.Default.ArrowUpward), false to ("Turun" to Icons.Default.ArrowDownward)).forEach { (asc, info) ->
@@ -72,7 +79,7 @@ fun SortSheet(current: SortSpec, onChange: (SortSpec) -> Unit, onDismiss: () -> 
                     Row(
                         Modifier.weight(1f).clip(RoundedCornerShape(11.dp))
                             .background(if (active) Accent else Color.Transparent)
-                            .clickable { onChange(current.copy(ascending = asc)) }
+                            .clickable { if (!active) onChange(current.copy(ascending = asc)) }
                             .padding(vertical = 11.dp),
                         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -87,8 +94,8 @@ fun SortSheet(current: SortSpec, onChange: (SortSpec) -> Unit, onDismiss: () -> 
                 val active = current.field == field
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                        .background(if (active) Color(0x222F7BFF) else Color.Transparent)
-                        .clickable { onChange(current.copy(field = field)) }
+                        .background(if (active) Accent.copy(alpha = .14f) else Color.Transparent)
+                        .clickable { if (!active) onChange(current.copy(field = field)) }
                         .padding(horizontal = 12.dp, vertical = 13.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -100,8 +107,6 @@ fun SortSheet(current: SortSpec, onChange: (SortSpec) -> Unit, onDismiss: () -> 
                     if (active) Icon(Icons.Default.CheckCircle, null, tint = Accent)
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            ConfirmButton("Selesai") { onDismiss() }
         }
     }
 }

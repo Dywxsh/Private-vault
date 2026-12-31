@@ -236,6 +236,7 @@ fun SearchScreen(
                 )
             } else {
                 TopAppBar(
+                    modifier = Modifier.padding(top = 12.dp),
                     title = {
                         OutlinedTextField(
                             value = state.query, onValueChange = { state.query = it },

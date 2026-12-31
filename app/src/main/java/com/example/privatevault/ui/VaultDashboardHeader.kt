@@ -31,7 +31,7 @@ internal fun VaultDashboardHeader(
     var tone by remember { mutableIntStateOf(prefs.getInt("cardInk", 0)) }
     val cardInk = when (tone) { 1 -> Color.White; 2 -> Color(0xFF102031); else -> ink }
     var palette by remember { mutableStateOf(false) }
-    val searchGlass = rememberDockFrost()
+    val searchGlass = rememberDockFrost(blurDp = 4)
     Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(
             Modifier.fillMaxWidth().onSizeChanged {
