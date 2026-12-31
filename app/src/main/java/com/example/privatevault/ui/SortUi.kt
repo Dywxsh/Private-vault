@@ -8,6 +8,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,9 +64,12 @@ fun sortFiles(list: List<VaultFile>, spec: SortSpec, typeRank: (VaultFile) -> In
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SortSheet(current: SortSpec, onChange: (SortSpec) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = glassTint, shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)) {
-        FrostWindow()
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+    // A tap only edits this small sheet. Commit one order after the final choice.
+    var encoded by rememberSaveable(current) { mutableStateOf(current.encode()) }
+    val draft = SortSpec.decode(encoded)
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(sheetState = sheet, onDismissRequest = onDismiss, containerColor = glassTint, shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Text(tr("Urutkan"), fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(14.dp))
             Row(
@@ -68,11 +77,11 @@ fun SortSheet(current: SortSpec, onChange: (SortSpec) -> Unit, onDismiss: () -> 
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 listOf(true to ("Naik" to Icons.Default.ArrowUpward), false to ("Turun" to Icons.Default.ArrowDownward)).forEach { (asc, info) ->
-                    val active = current.ascending == asc
+                    val active = draft.ascending == asc
                     Row(
                         Modifier.weight(1f).clip(RoundedCornerShape(11.dp))
                             .background(if (active) Accent else Color.Transparent)
-                            .clickable { onChange(current.copy(ascending = asc)) }
+                            .clickable { encoded = draft.copy(ascending = asc).encode() }
                             .padding(vertical = 11.dp),
                         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -84,24 +93,27 @@ fun SortSheet(current: SortSpec, onChange: (SortSpec) -> Unit, onDismiss: () -> 
             }
             Spacer(Modifier.height(14.dp))
             SortField.values().forEach { field ->
-                val active = current.field == field
+                val active = draft.field == field
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                         .background(if (active) Color(0x222F7BFF) else Color.Transparent)
-                        .clickable { onChange(current.copy(field = field)) }
+                        .clickable { encoded = draft.copy(field = field).encode() }
                         .padding(horizontal = 12.dp, vertical = 13.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(field.icon, null, tint = if (active) Accent else Muted)
                     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                         Text(tr(field.label), fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
-                        Text(tr(if (current.ascending) field.ascLabel else field.descLabel), color = Muted, fontSize = 12.sp)
+                        Text(tr(if (draft.ascending) field.ascLabel else field.descLabel), color = Muted, fontSize = 12.sp)
                     }
                     if (active) Icon(Icons.Default.CheckCircle, null, tint = Accent)
                 }
             }
             Spacer(Modifier.height(10.dp))
-            ConfirmButton("Selesai") { onDismiss() }
+            ConfirmButton("Selesai") {
+                onDismiss()
+                if (draft != current) onChange(draft)
+            }
         }
     }
 }
