@@ -917,16 +917,22 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
     }
     val source = loaded.orEmpty()
     val tabCounts = remember(source) { source.groupingBy { it.type }.eachCount() + (null to source.size) }
-    val tags by produceState<Map<String, String>?>(null, version) {
-        value = withContext(Dispatchers.IO) { repo.tagIndex() }
+    // null means loading. A loaded empty list is a final result, even when tags are absent.
+    val needsTags = folderSearch.isNotBlank() && source.isNotEmpty()
+    val tags by produceState<Map<String, String>?>(null, version, needsTags) {
+        value = if (needsTags) withContext(Dispatchers.IO) { repo.tagIndex() } else null
     }
-    val sorted by produceState<List<VaultFile>?>(null, source, tab, sortSpec, folderSearch, tags) {
+    val sorted by produceState<List<VaultFile>?>(null, loaded, tab, sortSpec, folderSearch, tags) {
+        val files = loaded ?: return@produceState
+        if (files.isEmpty()) {
+            value = emptyList()
+            return@produceState
+        }
         val type = tab
         val query = folderSearch
         val tagSnapshot = tags
-        if (loaded == null || (query.isNotBlank() && tagSnapshot == null)) return@produceState
+        if (query.isNotBlank() && tagSnapshot == null) return@produceState
         val order = sortSpec
-        val files = source
         value = withContext(Dispatchers.IO) {
             sortFiles(files.filter { (type == null || it.type == type) &&
                 (query.isBlank() || it.name.contains(query, ignoreCase = true) || tagSnapshot?.get(it.file.absolutePath)?.contains(query.trim(), true) == true) }, order, ::fileTypeSortRank)
