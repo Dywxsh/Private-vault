@@ -1032,7 +1032,7 @@ internal fun CbzReader(
                         // plaintext copy for ordinary CBZ files, even on the first open.
                         val source = try {
                             val channel = vault.first.comicChannel(VaultFile(file))
-                            try { IndexedComic(channel) }
+                            try { IndexedComic(channel) { vault.first.shareInput(VaultFile(file)) } }
                             catch (error: Throwable) { channel.close(); throw error }
                         } catch (cancel: kotlinx.coroutines.CancellationException) {
                             throw cancel
@@ -1209,7 +1209,7 @@ private fun CbzReaderContent(
                 val page = book.pages[index]
                 if (!page.extracted && book.dir.usableSpace < 128L * 1024 * 1024) break
                 try {
-                    if (book.ensureExtracted(page) && !page.animated && index in focus..focus + 1)
+                    if (book.ensureExtracted(page, allowRecovery = false) && !page.animated && index in focus..focus + 1)
                         loadCbzBitmap(page, page.file.absolutePath)
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (_: Exception) { /* Visible pages can retry independently. */ }
@@ -1464,6 +1464,7 @@ object CbzCache {
     }
     fun get(key: String): Bitmap? = cache.get(key)
     fun put(key: String, bitmap: Bitmap) { cache.put(key, bitmap) }
+    fun remove(key: String) { cache.remove(key) }
     fun evictPrefix(prefix: String) {
         cache.snapshot().keys.filter { it.startsWith(prefix) }.forEach { cache.remove(it) }
     }
@@ -1484,53 +1485,57 @@ private fun CbzPage(book: CbzBook, index: Int, vertical: Boolean, active: Boolea
     val context = LocalContext.current
     val pageModifier = if (vertical) Modifier.fillMaxWidth().aspectRatio(page.ratio) else Modifier.fillMaxSize()
     var retry by remember(book, index) { mutableIntStateOf(0) }
-    val extracted by produceState<Boolean?>(if (page.extracted && CbzCache.get(page.file.absolutePath) != null) true else null, book, index, retry, active) {
-        // Pager may compose neighbours before the user has even seen page one.
-        if (!active && !page.extracted) {
-            snapshotFlow { page.extracted }.first { it }
-        }
-        value = try {
-            book.ensureExtracted(page)
-        } catch (error: kotlinx.coroutines.CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            false
-        }
-    }
-    if (page.animated) {
-        if (extracted == true) {
-            val request = remember(page.file) {
-                coil.request.ImageRequest.Builder(context).data(page.file).allowHardware(false).memoryCachePolicy(coil.request.CachePolicy.DISABLED).crossfade(false).build()
-            }
-            coil.compose.AsyncImage(
-                model = request,
-                imageLoader = ViewerImages.loader(context),
-                contentDescription = "${tr("Halaman")} ${index + 1}",
-                modifier = pageModifier.background(Color(0xFF090C12)).graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen },
-                colorFilter = if (LocalHd.current) detailFilter else null,
-                contentScale = if (vertical) ContentScale.FillWidth else ContentScale.Fit
-            )
-        } else if (extracted == false) {
-            CbzPageError(pageModifier, index, retry = { retry++ })
-        } else {
-            CbzPageLoading(pageModifier)
-        }
-    } else {
-        val key = page.file.absolutePath
-        var decodeFailed by remember(key,retry) { mutableStateOf(false) }
-        val bitmap by produceState<Bitmap?>(CbzCache.get(key), key, extracted, retry) {
-            if (extracted == true && value == null) {
-                value = loadCbzBitmap(page, key)
-                if (value == null) decodeFailed = true
+    // A retry owns new extraction + decode state, including a new Coil request.
+    // Never leave the previous error or a stale bitmap visible during recovery.
+    key(book, index, retry) {
+        val cacheKey = page.file.absolutePath
+        val cached = if (retry == 0 && page.extracted) CbzCache.get(cacheKey) else null
+        var bitmap by remember { mutableStateOf(cached) }
+        var ready by remember { mutableStateOf(cached != null) }
+        var failed by remember { mutableStateOf(false) }
+        var animationFailed by remember { mutableStateOf(false) }
+        LaunchedEffect(active, animationFailed) {
+            if (failed || (ready && !animationFailed)) return@LaunchedEffect
+            try {
+                if (!active && !page.extracted) snapshotFlow { page.extracted }.first { it }
+                if (!ready) {
+                    if (retry > 0) CbzCache.remove(cacheKey)
+                    book.ensureExtracted(page, refresh = retry > 0, allowRecovery = active)
+                }
+                if (!page.animated || animationFailed) {
+                    bitmap = loadCbzBitmap(page, cacheKey)
+                    failed = bitmap == null
+                }
+                ready = true
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                failed = true
             }
         }
-        if (extracted == false || decodeFailed) {
-            CbzPageError(pageModifier, index, retry = { retry++ })
-        } else if (bitmap != null) {
-            StillMedia(bitmap!!, "${tr("Halaman")} ${index + 1}", pageModifier.background(Color(0xFF090C12)),
-                if (vertical) ContentScale.FillWidth else ContentScale.Fit, active)
-        } else {
-            CbzPageLoading(pageModifier)
+        val image = bitmap
+        val scale = if (vertical) ContentScale.FillWidth else ContentScale.Fit
+        val description = "${tr("Halaman")} ${index + 1}"
+        val background = pageModifier.background(Color(0xFF090C12))
+        when {
+            failed -> CbzPageError(pageModifier, index) { retry++ }
+            image != null -> StillMedia(image, description, background, scale, active)
+            ready && page.animated && !animationFailed -> {
+                val request = remember(page.file) {
+                    coil.request.ImageRequest.Builder(context).data(page.file).allowHardware(false)
+                        .memoryCachePolicy(coil.request.CachePolicy.DISABLED).crossfade(false).build()
+                }
+                coil.compose.AsyncImage(
+                    model = request,
+                    imageLoader = ViewerImages.loader(context),
+                    contentDescription = description,
+                    modifier = background.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen },
+                    colorFilter = if (LocalHd.current) detailFilter else null,
+                    contentScale = scale,
+                    onError = { animationFailed = true }
+                )
+            }
+            else -> CbzPageLoading(pageModifier)
         }
     }
 }
@@ -1547,7 +1552,7 @@ private fun CbzPageError(modifier: Modifier, index: Int, retry: () -> Unit) {
     Box(modifier.background(Color(0xFF090C12)), Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(tr("Halaman %d tidak dapat dibuka").format(index + 1), color = Color(0xFFB8DAFF), fontSize = 13.sp)
-            TextButton(onClick = retry) { Text(tr("Coba lagi")) }
+            TextButton(onClick = retry) { Text(tr("Coba lagi"), color = Color(0xFF89D7FF)) }
         }
     }
 }
@@ -1562,10 +1567,15 @@ private suspend fun decodePage(page: CbzPageInfo, key: String): Bitmap? {
             var sample = 1
             val longest = maxOf(page.width, page.height)
             while (longest / (sample * 2) >= 1800) sample *= 2
-            BitmapFactory.decodeFile(page.file.absolutePath, BitmapFactory.Options().apply {
+            val decoded = BitmapFactory.decodeFile(page.file.absolutePath, BitmapFactory.Options().apply {
                 inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.RGB_565
             })
+            if (decoded != null || android.os.Build.VERSION.SDK_INT < 28) decoded
+            else android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(page.file)) { decoder, info, _ ->
+                decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.setTargetSampleSize((maxOf(info.size.width, info.size.height) / 1800).coerceAtLeast(1))
+            }
         }.getOrNull()?.also { CbzCache.put(key, it) }
     }
 }
