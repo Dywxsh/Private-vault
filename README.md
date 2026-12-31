@@ -52,7 +52,9 @@ Di **Pengaturan**, tombol **ⓘ** berada di atas sisi kanan kartu **Buat Backup*
 
 **Filter HD** — Ketuk layar lalu pilih **HD** di kanan atas. Foto, halaman komik statis dan PDF mendapat peningkatan kontras serta penajaman tepi di latar belakang. Video, animasi dan halaman beresolusi sangat besar memakai penyesuaian kontras dan warna yang lebih ringan. Ketuk lagi untuk membandingkan. Filter bekerja di perangkat selama penampil terbuka, termasuk saat membuka file dari galeri. File asli dan hasil ekspor tetap sama. Filter tidak bisa mengembalikan detail yang sudah hilang.
 
-**Urutan file** — Di dalam folder, Utama atau Favorit, pilih arah dan kriteria urutan, lalu ketuk **Selesai**. Menutup panel tanpa konfirmasi mempertahankan urutan sebelumnya.
+**Warna latar kartu** — Atur **Intensitas warna** saat memilih foto, animasi atau video. Nilai 100% mempertahankan warna asli, 0% menghasilkan hitam putih, dan nilai di atas 100% memperkuat warna. Pratinjau langsung mengikuti penggeser.
+
+**Urutan file** — Di dalam folder, Utama atau Favorit, ketuk arah atau kriteria di **Urutkan**. Daftar langsung mengikuti pilihanmu. Tutup panel dengan tombol silang atau geser ke bawah.
 
 **Berkas mirip** — Durasi sama atau tampilan serupa belum menjamin isi berkas sama. Tinjau pilihan sebelum menghapus. Pencarian hanya memeriksa foto dan video di perangkat. Isi komik tidak dipindai. Dalam setiap grup identik atau mirip, Astra Vault mengutamakan satu file di folder untuk dipertahankan. Jika beberapa file ada di folder, prioritas berikutnya adalah ukuran terbesar lalu tanggal terlama. Video yang hanya cocok durasinya perlu dipilih manual.
 
@@ -69,7 +71,7 @@ Jika aplikasi tidak bisa membaca foto lama setelah pembaruan, pilih ulang foto l
 
 Pembaca mendukung CBZ, ZIP berisi gambar, serta CBR tanpa kata sandi. CBR memerlukan ruang sementara untuk menyiapkan halaman. Arsip yang hanya berisi dokumen atau folder kosong tidak bisa ditampilkan. PDF masuk kategori **Komik**. Geser untuk berganti halaman PDF dan cubit layar untuk memperbesar tampilan.
 
-Untuk komik bergambar, Astra Vault mengurutkan nomor halaman secara alami, sehingga halaman 2 muncul sebelum 10. Pembaca menyiapkan halaman terdekat saat kamu berhenti menggulir. Sampul menggunakan satu bingkai agar daftar koleksi tidak memutar banyak animasi.
+Untuk komik bergambar, Astra Vault mengurutkan nomor halaman secara alami, sehingga halaman 2 muncul sebelum 10. Untuk CBZ dan ZIP standar di brankas, pembaca mengambil daftar halaman tanpa menyalin seluruh arsip. Halaman yang kamu tuju diprioritaskan saat kamu menggeser, termasuk ketika halaman sebelumnya masih dimuat. Halaman yang sudah disiapkan bisa dipakai lagi selama sesi brankas, dengan batas memori dan ruang sementara. Arsip khusus seperti ZIP64 memakai jalur pembacaan biasa. Sampul menggunakan satu bingkai agar daftar koleksi tidak memutar banyak animasi.
 
 Untuk menyimpan halaman, ketuk tombol unduh dan pilih **Halaman** diikuti nomor halaman atau **Semua halaman**. Contohnya, halaman ketiga `Senja.cbz` dengan format WebP akan tersimpan sebagai `Senja-0003.webp`. Pilih lokasi yang hanya dapat diakses orang yang kamu izinkan.
 
