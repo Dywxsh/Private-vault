@@ -7,6 +7,13 @@ import androidx.compose.runtime.*
 import com.example.privatevault.data.ComicPages
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.util.zip.CRC32
+import java.util.zip.Inflater
+import java.util.zip.InflaterInputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -28,6 +35,8 @@ class CbzPageInfo(val name: String, val file: File, width: Int, height: Int, ani
     internal val decodeLock = Mutex()
 
     val ratio: Float get() = if (width > 0 && height > 0) width.toFloat() / height else 0.7f
+
+    internal fun invalidate() { extracted = false }
 
     internal fun markExtracted(width: Int, height: Int) {
         if (file.extension == "webp") {
@@ -91,26 +100,15 @@ internal class CbzBook(val dir: File, val pages: List<CbzPageInfo>, private val 
     }
 
     override fun close() { posters.evictAll(); releaseSource() }
-    suspend fun ensureExtracted(page: CbzPageInfo): Boolean = withContext(Dispatchers.IO) {
+    suspend fun ensureExtracted(page: CbzPageInfo, refresh: Boolean = false, allowRecovery: Boolean = true): Boolean = withContext(Dispatchers.IO) {
         extractionLock.withLock {
-            if (page.extracted && page.file.isFile) return@withLock true
+            if (!refresh && page.extracted && page.file.isFile) return@withLock true
+            page.invalidate()
+            if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Cache komik tidak tersedia")
             val temp = File(dir, ".${page.file.name}.tmp")
             try {
-                var remaining = archive.size(page.name)
-                require(remaining in 1L..67108864L)
-                archive.open(page.name).use { input ->
-                    temp.outputStream().use { output ->
-                        val buffer = ByteArray(65536)
-                        while (true) {
-                            coroutineContext.ensureActive()
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            remaining -= count
-                            if (remaining < 0) throw IOException("Ukuran halaman tidak sesuai")
-                            output.write(buffer, 0, count)
-                        }
-                        if (remaining != 0L) throw IOException("Halaman komik tidak lengkap")
-                    }
+                archive.extractPage(page.name, temp, allowRecovery = allowRecovery) {
+                    coroutineContext.ensureActive()
                 }
                 if (!temp.renameTo(page.file)) throw IOException("Tidak dapat menyiapkan halaman komik")
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -168,8 +166,14 @@ private class ComicSlice(
         if (position >= end) return -1
         val n = minOf(count.toLong(), end - position).toInt()
         val read = synchronized(channel) {
-            channel.position(position)
-            channel.read(java.nio.ByteBuffer.wrap(bytes, offset, n))
+            try {
+                channel.position(position)
+                channel.read(ByteBuffer.wrap(bytes, offset, n))
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: RuntimeException) {
+                throw IOException("Cannot seek to comic page", error)
+            }
         }
         if (read <= 0) throw java.io.EOFException()
         position += read
@@ -190,14 +194,61 @@ private class LocalZip(private val zip: ZipFile) : ComicSource {
     override fun close() = zip.close()
 }
 
-// Read only the central directory of a standard single-volume ZIP. Leave
-// decompression, data descriptors and CRC checks to ZipInputStream. ZIP64 and
-// unusual layouts fall back to the platform ZipFile reader before display.
-internal class IndexedComic(private val channel: java.nio.channels.SeekableByteChannel) : ComicSource {
-    private data class Location(val offset: Long, val length: Long)
+// A failed seek can occur after indexing has already succeeded. Retry the
+// whole page, never splice bytes from two readers into one cached image.
+internal fun ComicSource.extractPage(name: String, temp: File, allowRecovery: Boolean = true,
+                                     checkActive: () -> Unit = {}) {
+    val size = size(name)
+    require(size in 1L..67108864L)
+    val buffer = ByteArray(65536)
+    // Disk write errors (e.g. low space) must not trigger a full archive copy.
+    var reading = false
+    fun attempt() {
+        var remaining = size
+        temp.outputStream().use { output ->
+            reading = true
+            open(name).use { input ->
+                while (true) {
+                    checkActive()
+                    reading = true
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    remaining -= count
+                    if (count == 0 || remaining < 0) throw IOException("Ukuran halaman tidak sesuai")
+                    reading = false
+                    output.write(buffer, 0, count)
+                }
+                if (remaining != 0L) throw IOException("Halaman komik tidak lengkap")
+                reading = false
+            }
+        }
+    }
+    try {
+        attempt()
+    } catch (error: IOException) {
+        checkActive()
+        if (!reading || !allowRecovery || this !is IndexedComic || !recover(temp.parentFile!!, checkActive)) throw error
+        attempt()
+    }
+}
+
+// Read the central directory once. Streaming ZIP writers can omit sizes
+// from local headers, including for STORED entries. ZipInputStream rejects
+// those archives even though ZipFile and the central directory can read them.
+internal class IndexedComic @JvmOverloads constructor(
+    private val channel: java.nio.channels.SeekableByteChannel,
+    private val reopen: (() -> InputStream)? = null
+) : ComicSource {
+    private data class Location(val offset: Long, val length: Long, val compressed: Long,
+                                val method: Int, val checksum: Long)
+    @Volatile private var compatible: ZipFile? = null
+    private var closed = false
     private val pages = HashMap<String, Location>()
     private val directory: Long
     override val names: List<String>
+
+    private fun ByteBuffer.u16(i: Int) = getShort(i).toInt() and 65535
+    private fun ByteBuffer.u32(i: Int) = getInt(i).toLong() and 0xffffffffL
 
     private fun block(offset: Long, length: Int): java.nio.ByteBuffer {
         val bytes = ByteArray(length)
@@ -212,8 +263,6 @@ internal class IndexedComic(private val channel: java.nio.channels.SeekableByteC
         require(length in 22L..0xffffffffL)
         val tailSize = minOf(length, 65535L + 22).toInt()
         val tail = block(length - tailSize, tailSize)
-        fun java.nio.ByteBuffer.u16(i: Int) = getShort(i).toInt() and 65535
-        fun java.nio.ByteBuffer.u32(i: Int) = getInt(i).toLong() and 0xffffffffL
         val end = (tailSize - 22 downTo 0).first {
             tail.getInt(it) == 0x06054b50 && it + 22 + tail.u16(it + 20) == tailSize
         }
@@ -235,7 +284,8 @@ internal class IndexedComic(private val channel: java.nio.channels.SeekableByteC
                 require(offset + 30 <= directory && index.u32(pos + 20) <= directory - offset)
                 require(index.u16(pos + 8) and 1 == 0 && index.u16(pos + 10) in listOf(0, 8))
                 require(name !in pages && '\uFFFD' !in name)
-                pages[name] = Location(offset, index.u32(pos + 24))
+                pages[name] = Location(offset, index.u32(pos + 24), index.u32(pos + 20),
+                    index.u16(pos + 10), index.u32(pos + 16))
             }
             pos = next
         }
@@ -244,19 +294,88 @@ internal class IndexedComic(private val channel: java.nio.channels.SeekableByteC
     }
 
     override fun size(name: String) = pages.getValue(name).length
-    override fun open(name: String): java.io.InputStream {
-        val location = pages.getValue(name)
-        val zip = java.util.zip.ZipInputStream(ComicSlice(channel, location.offset, directory).buffered(32768))
-        try {
-            val entry = requireNotNull(zip.nextEntry)
-            require(entry.name == name && (entry.size == -1L || entry.size == location.length))
-            return zip
-        } catch (error: Throwable) {
-            zip.close()
-            throw error
+    override fun open(name: String): InputStream {
+        val entry = pages.getValue(name)
+        require(entry.length in 1L..67108864L)
+        val stream = compatible?.let { zip ->
+            val item = zip.getEntry(name) ?: throw ZipException("Missing page")
+            if (item.size != entry.length || item.crc != entry.checksum) throw ZipException("Changed page")
+            zip.getInputStream(item)
+        } ?: openIndexed(name, entry)
+        return CheckedPage(stream, entry.length, entry.checksum)
+    }
+
+    private fun openIndexed(name: String, entry: Location): InputStream {
+        val header = block(entry.offset, 30)
+        val nameSize = header.u16(26)
+        val start = entry.offset + 30 + nameSize + header.u16(28)
+        if (header.getInt(0) != 0x04034b50 || header.u16(6) and 1 != 0 ||
+            header.u16(8) != entry.method || start + entry.compressed > directory ||
+            String(block(entry.offset + 30, nameSize).array(), Charsets.UTF_8) != name)
+            throw ZipException("Invalid local page header")
+        val data = ComicSlice(channel, start, start + entry.compressed)
+        if (entry.method == ZipEntry.STORED) {
+            if (entry.compressed != entry.length) throw ZipException("Invalid stored page size")
+            return data
+        }
+        // ZIP uses raw DEFLATE. The bounded slice ends before the descriptor
+        // or next local header. Release the caller-owned native inflater.
+        val inflater = Inflater(true)
+        return object : InflaterInputStream(data, inflater, 32768) {
+            override fun close() {
+                try { super.close() } finally { inflater.end() }
+            }
         }
     }
-    override fun close() = channel.close()
+
+    // Only a visible page may trigger the slower sequential decrypt. Keep
+    // the temporary archive private and unlink it as soon as ZipFile opens.
+    @Synchronized fun recover(dir: File, checkActive: () -> Unit): Boolean {
+        val input = reopen ?: return false
+        if (compatible != null || closed) return false
+        val temp = File.createTempFile("reader-", ".cbz", dir)
+        try {
+            input().use { source ->
+                temp.outputStream().use { out ->
+                    val bytes = ByteArray(65536)
+                    while (true) {
+                        checkActive()
+                        val n = source.read(bytes)
+                        if (n < 0) break
+                        out.write(bytes, 0, n)
+                    }
+                }
+            }
+            checkActive()
+            compatible = ZipFile(temp, ZipFile.OPEN_READ or ZipFile.OPEN_DELETE)
+            return true
+        } finally { temp.delete() }
+    }
+
+    @Synchronized override fun close() {
+        closed = true
+        try { compatible?.close() } finally { channel.close() }
+    }
+}
+
+private class CheckedPage(private val source: InputStream, private var remaining: Long,
+                          private val expected: Long) : InputStream() {
+    private val crc = CRC32()
+    private val one = ByteArray(1)
+    override fun read(): Int = if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 255
+    override fun read(bytes: ByteArray, offset: Int, count: Int): Int {
+        if (count == 0) return 0
+        val n = source.read(bytes, offset, count)
+        if (n < 0) {
+            if (remaining != 0L || crc.value != expected) throw ZipException("Incomplete or corrupt page")
+        } else {
+            remaining -= n
+            if (remaining < 0L) throw ZipException("Oversized page")
+            crc.update(bytes, offset, n)
+        }
+        return n
+    }
+    override fun close() = source.close()
 }
 
 // Highest priority is the visible page, then its successor, then the
