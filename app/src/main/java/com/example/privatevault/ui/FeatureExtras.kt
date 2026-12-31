@@ -137,17 +137,11 @@ internal fun StoragePanel(repo: VaultRepository, changed: () -> Unit) {
                 val vaultColor = Color(0xFF3676FD)
                 val othersColor = Color(0xFF83DCFF)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                    Box(Modifier.size(80.dp), contentAlignment = Alignment.Center) {
-                        Canvas(Modifier.fillMaxSize()) {
-                            val inset = 2.5.dp.toPx()
-                            for (width in listOf(8, 12, 16)) drawArc(othersColor.copy(alpha = .08f), -90f,
-                                360f * fraction, false, androidx.compose.ui.geometry.Offset(inset,inset),
-                                androidx.compose.ui.geometry.Size(size.width-2*inset,size.height-2*inset),
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(width.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
-                        }
+                    Box(Modifier.size(66.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxSize(),
-                            color = othersColor, trackColor = Color.White.copy(alpha = .16f), strokeWidth = 5.dp)
-                        Text("%.0f%%".format(fraction * 100), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            color = Color(0xFF8798AD), trackColor = Color.White.copy(alpha = .10f), strokeWidth = 3.dp)
+                        Text("%.0f%%".format(fraction * 100), fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                            color = Color(0xFFCAD5E5), maxLines = 1)
                     }
                     Column(Modifier.weight(1f)) {
                         Text(tr("Terpakai"), style = MaterialTheme.typography.labelLarge)
