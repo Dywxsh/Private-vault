@@ -232,7 +232,7 @@ internal fun CardPhoto(crop: CardBackground, modifier: Modifier, preview: Painte
 }
 
 @Composable
-private fun Modifier.sharpen(amount: Float): Modifier {
+internal fun Modifier.sharpen(amount: Float): Modifier {
     if (amount <= 0f || android.os.Build.VERSION.SDK_INT < 33) return this
     return sharpenGpu(amount)
 }
