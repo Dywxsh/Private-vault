@@ -139,9 +139,9 @@ internal fun StoragePanel(repo: VaultRepository, changed: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     Box(Modifier.size(66.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxSize(),
-                            color = Color(0xFF8798AD), trackColor = Color.White.copy(alpha = .10f), strokeWidth = 3.dp)
+                            color = Color(0xFF51D9C7), trackColor = Color(0x2851D9C7), strokeWidth = 3.dp)
                         Text("%.0f%%".format(fraction * 100), fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                            color = Color(0xFFCAD5E5), maxLines = 1)
+                            color = Color(0xFFD4FFF9), maxLines = 1)
                     }
                     Column(Modifier.weight(1f)) {
                         Text(tr("Terpakai"), style = MaterialTheme.typography.labelLarge)
