@@ -281,13 +281,17 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
             VaultTheme {
                 val insets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
                 val pager = androidx.compose.foundation.pager.rememberPagerState { sources.size }
+                var hd by remember { mutableStateOf(false) }
                 Box(Modifier.fillMaxSize()) {
                     androidx.compose.foundation.pager.HorizontalPager(pager,
                         Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(insets),
                         beyondViewportPageCount = if (intent.type?.startsWith("image/") == true) 1 else 0) { index ->
                         var controls by remember { mutableStateOf(true) }
                         Box(Modifier.fillMaxSize(), Alignment.Center) {
-                            Preview(sources[index], pager.currentPage == index, controls) { controls = it }
+                            CompositionLocalProvider(LocalHd provides hd) {
+                                Preview(sources[index], isVideoPageReady(index, pager.currentPage, pager.settledPage), controls) { controls = it }
+                            }
+                            if (controls) HdToggle(hd, Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 66.dp)) { hd = it }
                         }
                     }
                     OpsHost(PreviewOps)
