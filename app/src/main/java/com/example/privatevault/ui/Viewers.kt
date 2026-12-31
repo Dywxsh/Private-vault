@@ -73,9 +73,9 @@ import com.example.privatevault.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import java.io.File
 import java.io.IOException
-import java.util.zip.ZipFile
 
 // A fling can cross several pages. Acquire a decoder only for the final one.
 internal fun isVideoPageReady(index: Int, current: Int, settled: Int) =
@@ -950,14 +950,14 @@ private fun CbzCoverPicker(book: CbzBook, names: List<String>, initial: String, 
     )
 }
 
-// Only a completed, in-vault comic can be reused, and only for this unlocked session.
+// Reuse prepared pages of the last in-vault comic only during this unlocked session.
 internal class ComicShelf : java.io.Closeable {
-    class Entry(val key: String, val input: File, val book: CbzBook) {
+    class Entry(val key: String, val temporary: File?, val book: CbzBook) {
         fun discard() {
             runCatching { book.close() }
             CbzCache.evictPrefix(book.dir.absolutePath)
             book.dir.deleteRecursively()
-            input.delete()
+            temporary?.delete()
         }
     }
     private var parked: Entry? = null
@@ -966,13 +966,13 @@ internal class ComicShelf : java.io.Closeable {
     fun take(key: String): Entry? {
         // Locking the vault must not wait for validation or removal of thousands of files.
         val entry = synchronized(this) { parked.also { parked = null } } ?: return null
-        if (entry.key == key && entry.input.isFile && entry.book.pages.all { it.file.isFile }) return entry
+        if (entry.key == key && entry.temporary?.isFile != false && entry.book.dir.isDirectory) return entry
         entry.discard()
         return null
     }
 
     fun save(entry: Entry): Boolean {
-        if (entry.book.pages.isEmpty() || !entry.book.pages.all { it.extracted } ||
+        if (entry.book.pages.none { it.extracted } ||
             entry.book.dir.usableSpace < 128L * 1024 * 1024) return false
         return synchronized(this) {
             if (closed || parked != null) return false
@@ -1023,10 +1023,26 @@ internal fun CbzReader(
                     key = file.path + "|" + vault.first.indexKey(file)
                     val cached = vault.second.take(key)
                     if (cached != null) {
-                        prepared = cached.input
+                        prepared = cached.temporary ?: file
                         opened = cached.book
                         return@withContext
                     }
+                    if (file.extension.lowercase() in setOf("cbz", "zip")) {
+                        // Read the index through the vault's authenticated channel. No full
+                        // plaintext copy for ordinary CBZ files, even on the first open.
+                        val source = try {
+                            val channel = vault.first.comicChannel(VaultFile(file))
+                            try { IndexedComic(channel) }
+                            catch (error: Throwable) { channel.close(); throw error }
+                        } catch (cancel: kotlinx.coroutines.CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) { null }
+                        if (source != null) {
+                            opened = prepareCbzBook(ctx, source)
+                            return@withContext
+                        }
+                    }
+                    ensureActive()
                     prepared = vault.first.open(VaultFile(file))
                 }
                 if (file.extension.equals("cbr", true)) {
@@ -1049,7 +1065,7 @@ internal fun CbzReader(
             withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
                 val old = opened
                 if (old != null) {
-                    if (vault != null && vault.second.save(ComicShelf.Entry(key, prepared, old))) return@withContext
+                    if (vault != null && vault.second.save(ComicShelf.Entry(key, prepared.takeUnless { it == file }, old))) return@withContext
                     runCatching { old.close() }
                     CbzCache.evictPrefix(old.dir.absolutePath)
                     old.dir.deleteRecursively()
@@ -1107,14 +1123,14 @@ private fun CbzReaderContent(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         if (uri != null) {
-            // Open an independent handle before the viewer can remove its temporary file.
-            // No exported page depends on the reader's extraction directory.
-            val archive = runCatching { ZipFile(file) }.getOrNull()
+            // Keep the archive alive after navigating away. The export reads its own
+            // stream at each page offset and never reads extracted temporary files.
+            val archive = book.retainForExport()
             if (archive == null) {
                 transfers.result = tr("Arsip tidak dapat dibuka kembali.")
             } else {
                 val range = exportRange
-                transfers.start(tr("Menyimpan halaman komik"), cleanup = { archive.close() }) { report ->
+                transfers.start(tr("Menyimpan halaman komik"), cleanup = { book.releaseSource() }) { report ->
                     val total = range.count()
                     var saved = 0
                     try {
@@ -1125,15 +1141,16 @@ private fun CbzReaderContent(
                         for (i in range) {
                             kotlinx.coroutines.yield()
                             val name = names[i]
-                            val entry = requireNotNull(archive.getEntry(name))
+                            val pageSize = archive.size(name)
+                            require(pageSize in 1L..67108864L)
                             val ext = name.substringAfterLast('.').lowercase()
                             require(ext in setOf("jpg","jpeg","png","webp","gif","bmp","avif","heic","heif"))
                             val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
                             val doc = requireNotNull(target.createFile(mime, "$prefix-${(i+1).toString().padStart(4,'0')}.$ext"))
                             try {
-                                archive.getInputStream(entry).use { input ->
+                                archive.open(name).use { input ->
                                     requireNotNull(exportContext.contentResolver.openOutputStream(doc.uri)).use { out ->
-                                        var remaining = entry.size
+                                        var remaining = pageSize
                                         while (true) {
                                             kotlinx.coroutines.yield()
                                             val n = input.read(buffer)
@@ -1180,32 +1197,23 @@ private fun CbzReaderContent(
             }
         } }, confirmButton = { CancelButton(tr("Batal")) { exportMenu = false } })
 
-    // The pager is already interactive. Warm the first three pages before bulk extraction.
-    // A visible page always has its own request, even after a long jump.
+    // Visible pages request their own slot immediately. Prefetch only one
+    // page at a time, starting with the current one and following the reader.
+    val focus by rememberUpdatedState(currentIndex)
     LaunchedEffect(book) {
         withContext(Dispatchers.IO) {
-            for ((i, page) in book.pages.withIndex()) {
+            val queue = ComicQueue(book.pages.size)
+            while (true) {
                 ensureActive()
-                if (page.extracted) continue
-                if (book.dir.usableSpace < 128L * 1024 * 1024) break
+                val index = queue.next(focus) ?: break
+                val page = book.pages[index]
+                if (!page.extracted && book.dir.usableSpace < 128L * 1024 * 1024) break
                 try {
-                    if (book.ensureExtracted(page) && i < 3 && !page.animated)
+                    if (book.ensureExtracted(page) && !page.animated && index in focus..focus + 1)
                         loadCbzBitmap(page, page.file.absolutePath)
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_: Exception) { continue }
-                if (i >= 2) delay(12) else kotlinx.coroutines.yield()
-            }
-        }
-    }
-    LaunchedEffect(book, currentIndex) {
-        withContext(Dispatchers.Default) {
-            kotlinx.coroutines.delay(90)
-            for (i in listOf(currentIndex + 1, currentIndex - 1)) {
-                val page = book.pages.getOrNull(i) ?: continue
-                try {
-                    if (book.ensureExtracted(page) && !page.animated) loadCbzBitmap(page, page.file.absolutePath)
-                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_: Exception) { /* Visible pages retry and show errors themselves. */ }
+                catch (_: Exception) { /* Visible pages can retry independently. */ }
+                delay(24)
             }
         }
     }
@@ -1259,7 +1267,7 @@ private fun CbzReaderContent(
             }
         } else {
             HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !zoomed) { page ->
-                CbzPage(book, page, vertical = false, active = page == pager.settledPage)
+                CbzPage(book, page, vertical = false, active = page == pager.currentPage)
             }
         }
         }
@@ -1476,7 +1484,11 @@ private fun CbzPage(book: CbzBook, index: Int, vertical: Boolean, active: Boolea
     val context = LocalContext.current
     val pageModifier = if (vertical) Modifier.fillMaxWidth().aspectRatio(page.ratio) else Modifier.fillMaxSize()
     var retry by remember(book, index) { mutableIntStateOf(0) }
-    val extracted by produceState<Boolean?>(if (page.extracted) true else null, book, index, retry) {
+    val extracted by produceState<Boolean?>(if (page.extracted && CbzCache.get(page.file.absolutePath) != null) true else null, book, index, retry, active) {
+        // Pager may compose neighbours before the user has even seen page one.
+        if (!active && !page.extracted) {
+            snapshotFlow { page.extracted }.first { it }
+        }
         value = try {
             book.ensureExtracted(page)
         } catch (error: kotlinx.coroutines.CancellationException) {
