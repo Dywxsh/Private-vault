@@ -15,6 +15,108 @@ import java.util.zip.ZipOutputStream
 class ReaderTest {
     @get:Rule val folder = TemporaryFolder()
 
+    @Test fun pageQueuePrioritizesJumpsAndDoesNotRestart() {
+        val queue = com.example.privatevault.ui.ComicQueue(7)
+        assertEquals(0, queue.next(0))
+        assertEquals(1, queue.next(0))
+        assertEquals(5, queue.next(5))
+        assertEquals(6, queue.next(5))
+        assertEquals(listOf(2, 3, 4), generateSequence { queue.next(0) }.toList())
+        assertNull(queue.next(2))
+        assertNull(com.example.privatevault.ui.ComicQueue(0).next(0))
+    }
+
+    @Test fun readerIndexesWithoutLoadingAllPagesAndSupportsInterleavedExport() {
+        val file = folder.newFile("random.cbz")
+        val bytes = ByteArray(360000).also { java.util.Random(17).nextBytes(it) }
+        ZipOutputStream(file.outputStream()).use { zip ->
+            zip.setComment("Reader test")
+            for (name in listOf("10.png", "2.jpg", "__MACOSX/skip.jpg", "1.webp")) {
+                val entry = ZipEntry(name)
+                if (name == "2.jpg") {
+                    entry.method = ZipEntry.STORED
+                    entry.size = bytes.size.toLong()
+                    entry.crc = java.util.zip.CRC32().apply { update(bytes) }.value
+                }
+                zip.putNextEntry(entry)
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+        val channel = file.inputStream().channel
+        var consumed = 0L
+        val counted = object : java.nio.channels.SeekableByteChannel by channel {
+            override fun read(buffer: java.nio.ByteBuffer): Int {
+                val n = channel.read(buffer)
+                consumed += n.coerceAtLeast(0)
+                return n
+            }
+        }
+        com.example.privatevault.ui.IndexedComic(counted).use { source ->
+            assertEquals(listOf("1.webp", "2.jpg", "10.png"), source.names)
+            assertTrue("Index should read only the tail and directory", consumed < 70000L)
+            assertEquals(bytes.size.toLong(), source.size("1.webp"))
+            source.open("1.webp").use { a ->
+                source.open("2.jpg").use { b ->
+                    assertEquals(bytes[0].toInt() and 255, a.read())
+                    assertArrayEquals(bytes, b.readBytes())
+                    assertArrayEquals(bytes.copyOfRange(1, bytes.size), a.readBytes())
+                }
+            }
+            assertTrue(consumed < file.length())
+        }
+        assertFalse(channel.isOpen)
+        assertTrue(file.isFile)
+    }
+
+    @Test fun encryptedComicCanReadLaterPagesAndReturnToFirst() {
+        val file = folder.newFile("vault.cbz")
+        val key = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        val cipher = com.google.crypto.tink.subtle.AesGcmHkdfStreaming(key, "HmacSha256", 32, 4096, 0)
+        val aad = file.name.toByteArray()
+        val pages = List(5) { n -> ByteArray(85000).also { java.util.Random(n.toLong()).nextBytes(it) } }
+        ZipOutputStream(cipher.newEncryptingStream(file.outputStream(), aad)).use { zip ->
+            pages.forEachIndexed { n, page ->
+                zip.putNextEntry(ZipEntry("$n.jpg"))
+                zip.write(page)
+                zip.closeEntry()
+            }
+        }
+        cipher.newSeekableDecryptingChannel(file.inputStream().channel, aad).use { channel ->
+            com.example.privatevault.ui.IndexedComic(channel).use { source ->
+                for (n in listOf(0, 4, 2, 0)) {
+                    assertArrayEquals(pages[n], source.open("$n.jpg").use { it.readBytes() })
+                }
+            }
+        }
+    }
+
+    @Test fun cardSaturationRoundTripsAndOlderCardsKeepTheirColors() {
+        fun read(write: (java.io.DataOutputStream) -> Unit): com.example.privatevault.ui.CardBackground {
+            val buffer = java.io.ByteArrayOutputStream()
+            java.io.DataOutputStream(buffer).use(write)
+            return java.io.DataInputStream(buffer.toByteArray().inputStream()).use {
+                com.example.privatevault.ui.readCardCrop(it)
+            }
+        }
+        for (version in 1..3) {
+            val old = read { out ->
+                if (version >= 2) { out.writeUTF("astra-card-v$version"); out.writeFloat(.2f) }
+                if (version >= 3) out.writeFloat(.4f)
+                out.writeUTF("old")
+                for (value in listOf(2f, .3f, .8f)) out.writeFloat(value)
+            }
+            assertEquals("old", old.uri)
+            assertEquals(2f, old.zoom, 0f)
+            assertEquals(1f, old.saturation, 0f)
+        }
+        for (amount in listOf(0f, 1f, 1.45f, 2f)) {
+            val crop = com.example.privatevault.ui.CardBackground("astra-loop-v1", brightness = .15f,
+                sharpness = .5f, saturation = amount)
+            assertEquals(crop, read { com.example.privatevault.ui.writeCardCrop(it, crop) })
+        }
+    }
+
     @Test fun detailBoostsSoftEdgesWithoutPaintingOverAlphaOrFlatAreas() {
         fun grey(i: Int) = (255 shl 24) or (i * 0x010101)
         for (radius in 1..2) {
