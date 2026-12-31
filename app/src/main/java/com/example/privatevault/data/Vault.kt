@@ -42,6 +42,17 @@ data class VaultFile(val file: File) {
     }
 }
 
+// Resolve only saved paths, including when a large backup is in progress.
+internal fun favoriteMedia(root: File, paths: Set<String>): List<VaultFile> {
+    if (paths.isEmpty()) return emptyList()
+    return paths.asSequence().map { File(it) }.filter { file ->
+        val parent = file.parentFile
+        val inVault = parent == root || (parent != null && parent.parentFile == root && !parent.name.startsWith("."))
+        inVault && file.isFile && runCatching { file.canonicalFile == file }.getOrDefault(false)
+    }.map(::VaultFile).filter { it.type != null }
+        .map { it to it.file.lastModified() }.sortedByDescending { it.second }.map { it.first }.toList()
+}
+
 /**
  * Semua file & thumbnail dienkripsi (AES-256-GCM via Jetpack Security, kunci di Android Keystore)
  * dan disimpan di filesDir/vault. Untuk dilihat, file didekripsi sementara ke cacheDir lalu dihapus.
@@ -917,7 +928,7 @@ class VaultRepository(private val ctx: Context) {
     }
     fun favorites(): List<VaultFile> {
         val favs = prefs.getStringSet("fav", emptySet())!!
-        return allFiles().filter { it.file.absolutePath in favs }
+        return favoriteMedia(root, favs)
     }
 
     /* ---- backup & restore ---- */
