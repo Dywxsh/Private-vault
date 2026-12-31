@@ -84,12 +84,130 @@ internal fun isVideoPageReady(index: Int, current: Int, settled: Int) =
 // Only draw the effect on media pixels, never on controls or exported data.
 internal val LocalHd = compositionLocalOf { false }
 
+// RenderEffect/RuntimeShader on a transformed layer can sample outside the media
+// on some GPUs. Apply tone directly to the drawable or TextureView instead.
+// No resizing, per-frame readback or additional video decoder.
+internal fun detailMatrix(): FloatArray {
+    val contrast = 1.14f
+    val saturation = 1.08f
+    val weights = floatArrayOf(.213f, .715f, .072f)
+    return FloatArray(20).apply {
+        for (row in 0..2) {
+            for (channel in 0..2) {
+                val base = weights[channel] * (1f - saturation)
+                this[row * 5 + channel] = contrast * (base + if (channel == row) saturation else 0f)
+            }
+            this[row * 5 + 4] = (1f - contrast) * 127.5f
+        }
+        this[18] = 1f
+    }
+}
+
+private val detailFilter by lazy {
+    androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(detailMatrix()))
+}
+
+// Bounded luminance unsharp mask. Skip transparent edges and small noise.
+// The output row never becomes input for another pixel.
+internal fun enhanceRow(top: IntArray, mid: IntArray, bottom: IntArray, out: IntArray, radius: Int) {
+    fun light(pixel: Int) = ((pixel ushr 16 and 255) * 54 +
+        (pixel ushr 8 and 255) * 183 + (pixel and 255) * 19) ushr 8
+    for (x in mid.indices) {
+        val c = mid[x]
+        val left = mid[(x - radius).coerceAtLeast(0)]
+        val right = mid[(x + radius).coerceAtMost(mid.lastIndex)]
+        if ((c and left and right and top[x] and bottom[x]) ushr 24 != 255) {
+            out[x] = c
+            continue
+        }
+        val mean = (light(left) + light(right) + light(top[x]) + light(bottom[x]) + 2) / 4
+        val edge = light(c) - mean
+        val delta = ((edge - edge.coerceIn(-2, 2)) * 3 / 2).coerceIn(-24, 24)
+        val r = ((c ushr 16 and 255) + delta).coerceIn(0, 255)
+        val g = ((c ushr 8 and 255) + delta).coerceIn(0, 255)
+        val b = ((c and 255) + delta).coerceIn(0, 255)
+        out[x] = (255 shl 24) or (r shl 16) or (g shl 8) or b
+    }
+}
+
+private val detailLock = kotlinx.coroutines.sync.Mutex()
+
+private suspend fun enhanceBitmap(source: Bitmap): Bitmap? = withContext(Dispatchers.Default) {
+    detailLock.withLock {
+        val w = source.width
+        val h = source.height
+        // Oversize pages still get the live color filter, without a second huge bitmap.
+        if (source.config == Bitmap.Config.HARDWARE || w.toLong() * h > 4_500_000L || w > 8192)
+            return@withLock null
+        val radius = if (maxOf(w, h) >= 900) 2 else 1
+        val rows = Array(radius * 2 + 1) { IntArray(w) }
+        val out = IntArray(w)
+        val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        var loaded = -1
+        for (y in 0 until h) {
+            ensureActive()
+            while (loaded < minOf(y + radius, h - 1)) {
+                loaded++
+                source.getPixels(rows[loaded % rows.size], 0, w, 0, loaded, w, 1)
+            }
+            enhanceRow(rows[(y - radius).coerceAtLeast(0) % rows.size], rows[y % rows.size],
+                rows[loaded % rows.size], out, radius)
+            result.setPixels(out, 0, w, 0, y, w, 1)
+        }
+        result.prepareToDraw()
+        result
+    }
+}
+
 @Composable
-private fun Modifier.mediaDetail() = sharpen(if (LocalHd.current) .42f else 0f)
+private fun StillMedia(source: Bitmap, description: String, modifier: Modifier,
+                       scale: ContentScale, active: Boolean = true) {
+    val hd = LocalHd.current
+    // Keep the source on screen until the new bitmap is complete. A key change
+    // drops the old result immediately, including on a recycled comic page.
+    val bitmap = if (hd && active) key(source) {
+        val enhanced by produceState<Bitmap?>(null, source) {
+            delay(90) // skip pages crossed by a fling or a quick A/B toggle
+            value = try { enhanceBitmap(source) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: RuntimeException) { null }
+            catch (_: OutOfMemoryError) { null }
+        }
+        enhanced ?: source
+    } else source
+    Image(bitmap.asImageBitmap(), description, modifier, contentScale = scale,
+        colorFilter = if (hd) detailFilter else null)
+}
+
+// Deliver the first tap on release, even when double-tap is supported.
+// Keep both taps on this gesture target, never forward touches from overlay buttons.
+internal fun secondMediaTap(elapsed: Long, distance: Float, slop: Float, min: Long, max: Long) =
+    elapsed in min..max && distance <= slop * 4f
+
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.mediaTaps(
+    single: () -> Unit, double: (Offset) -> Unit
+) {
+    var last: Long? = null
+    var point = Offset.Zero
+    detectTapGestures(onTap = { at ->
+        val now = android.os.SystemClock.uptimeMillis()
+        val prior = last
+        if (prior != null && secondMediaTap(now - prior, (at - point).getDistance(),
+                viewConfiguration.touchSlop, viewConfiguration.doubleTapMinTimeMillis,
+                viewConfiguration.doubleTapTimeoutMillis)) {
+            last = null
+            double(at)
+        } else {
+            last = now
+            point = at
+            single()
+        }
+    })
+}
+
 
 @Composable
 internal fun HdToggle(enabled: Boolean, modifier: Modifier, change: (Boolean) -> Unit) {
-    if (android.os.Build.VERSION.SDK_INT < 33) return
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
     IconToggleButton(checked = enabled, onCheckedChange = change, modifier = modifier.size(48.dp)) {
         Box(Modifier.size(44.dp, 32.dp).background(if (enabled) Color(0xFF99E4FF) else Color(0xDD101827), shape)
@@ -208,12 +326,12 @@ internal fun ViewerScreen(comicShelf: ComicShelf, repo: VaultRepository, files: 
                             kotlinx.coroutines.awaitCancellation()
                         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                         catch (_: Exception) { value = true to null }
-                        finally { temp?.delete() }
+                        finally { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { temp?.delete() } }
                     }
                     val plain = opened.second
                     if (plain != null) {
                         when (f.type) {
-                            MediaType.PHOTO -> ZoomImage(plain,
+                            MediaType.PHOTO -> ZoomImage(plain, active = page == pager.settledPage,
                                 onInteraction = { controlsVisible = false },
                                 onTap = { controlsVisible = !controlsVisible })
                             MediaType.VIDEO -> Unit // Videos use a seekable encrypted source above.
@@ -244,7 +362,8 @@ internal fun ViewerScreen(comicShelf: ComicShelf, repo: VaultRepository, files: 
             }
         }
         androidx.compose.animation.AnimatedVisibility(controlsVisible, Modifier.fillMaxSize(),
-            enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(90)),
+            exit = androidx.compose.animation.ExitTransition.None) {
             Box(Modifier.fillMaxSize()) {
                 // Bayangan tipis di atas supaya tombol tetap terbaca di atas foto terang.
                 Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(120.dp)
@@ -293,13 +412,14 @@ internal fun ViewerScreen(comicShelf: ComicShelf, repo: VaultRepository, files: 
 }
 
 @Composable
-fun ZoomImage(file: File, animation: android.graphics.drawable.Drawable? = null, onInteraction: () -> Unit = {}, onTap: () -> Unit = {}) {
+fun ZoomImage(file: File, animation: android.graphics.drawable.Drawable? = null, active: Boolean = true, onInteraction: () -> Unit = {}, onTap: () -> Unit = {}) {
     val tap by rememberUpdatedState(onTap)
     val interact by rememberUpdatedState(onInteraction)
     var scale by remember(file) { mutableFloatStateOf(1f) }
     var offsetX by remember(file) { mutableFloatStateOf(0f) }
     var offsetY by remember(file) { mutableFloatStateOf(0f) }
-    val modifier = Modifier.fillMaxSize().clipToBounds().mediaDetail()
+    val hd = LocalHd.current
+    val modifier = Modifier.fillMaxSize().clipToBounds()
              .pointerInput(file) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false).position
@@ -351,9 +471,9 @@ fun ZoomImage(file: File, animation: android.graphics.drawable.Drawable? = null,
                 }
             }
             .pointerInput(file) {
-                detectTapGestures(
-                    onTap = { tap() },
-                    onDoubleTap = {
+                mediaTaps(
+                    single = { tap() },
+                    double = {
                         if (scale > 1f) { scale = 1f; offsetX = 0f; offsetY = 0f }
                         else scale = 2f
                     }
@@ -376,7 +496,10 @@ fun ZoomImage(file: File, animation: android.graphics.drawable.Drawable? = null,
                 scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
                 contentDescription = tr("Animasi WebP, cubit untuk memperbesar")
             } },
-            update = { if (it.drawable !== animation) it.setImageDrawable(animation) }
+            update = {
+                if (it.drawable !== animation) it.setImageDrawable(animation)
+                it.colorFilter = if (hd) android.graphics.ColorMatrixColorFilter(detailMatrix()) else null
+            }
         )
         DisposableEffect(animation, owner) {
             val player = animation as android.graphics.drawable.Animatable
@@ -396,17 +519,24 @@ fun ZoomImage(file: File, animation: android.graphics.drawable.Drawable? = null,
         return
     }
     val ctx = LocalContext.current
-    val request = remember(file) {
-        coil.request.ImageRequest.Builder(ctx).data(file).allowHardware(false).crossfade(false)
-            .memoryCachePolicy(coil.request.CachePolicy.DISABLED).build() // jangan simpan foto brankas di cache memori
+    BoxWithConstraints(modifier) {
+        val w = constraints.maxWidth.coerceAtLeast(1)
+        val h = constraints.maxHeight.coerceAtLeast(1)
+        val request = remember(file, w, h) {
+            coil.request.ImageRequest.Builder(ctx).data(file).size(w, h).scale(coil.size.Scale.FIT)
+                .allowHardware(false).crossfade(false)
+                .memoryCachePolicy(coil.request.CachePolicy.DISABLED).build()
+        }
+        val painter = coil.compose.rememberAsyncImagePainter(request, ViewerImages.loader(ctx))
+        val drawable = (painter.state as? coil.compose.AsyncImagePainter.State.Success)?.result?.drawable
+        val label = tr("Foto, cubit untuk memperbesar")
+        if (drawable is android.graphics.drawable.BitmapDrawable) {
+            StillMedia(drawable.bitmap, label, Modifier.fillMaxSize(), ContentScale.Fit, active)
+        } else {
+            Image(painter, label, Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+                colorFilter = if (hd) detailFilter else null)
+        }
     }
-    coil.compose.AsyncImage(
-        model = request,
-        imageLoader = ViewerImages.loader(ctx),
-        contentDescription = tr("Foto, cubit untuk memperbesar"),
-        contentScale = ContentScale.Fit,
-        modifier = modifier
-    )
 }
 
 private fun Context.findActivity(): Activity? {
@@ -466,6 +596,11 @@ private fun VideoSession(
     var firstFrame by remember { mutableStateOf(false) }
     var wantsPlay by remember { mutableStateOf(true) }
     val texture = remember { android.view.TextureView(ctx) }
+    val hd = LocalHd.current
+    val tone = remember { android.graphics.Paint().apply {
+        colorFilter = android.graphics.ColorMatrixColorFilter(detailMatrix())
+    } }
+    LaunchedEffect(texture, hd) { texture.setLayerPaint(if (hd) tone else null) }
     val player = remember {
         val renderers = androidx.media3.exoplayer.DefaultRenderersFactory(ctx).setEnableDecoderFallback(true)
         ExoPlayer.Builder(ctx, renderers).build()
@@ -609,7 +744,7 @@ private fun VideoSession(
         }
     }
     // Kontrol hilang sendiri setelah beberapa detik saat video diputar.
-    LaunchedEffect(controls, isPlaying, dragging, interaction, speedMenu) {
+    LaunchedEffect(controls, isPlaying, dragging, interaction, speedMenu, hd) {
         if (controls && isPlaying && !dragging && !speedMenu) { delay(3500); setControls(false) }
     }
     LaunchedEffect(seekTick) { if (seekTick > 0) { seekShown = true; delay(600); seekShown = false } }
@@ -623,7 +758,7 @@ private fun VideoSession(
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
-            AndroidView(factory = { texture }, modifier = Modifier.aspectRatio(ratio).mediaDetail().graphicsLayer {
+            AndroidView(factory = { texture }, modifier = Modifier.aspectRatio(ratio).graphicsLayer {
                 scaleX = videoScale
                 scaleY = videoScale
                 translationX = pan.x
@@ -635,13 +770,15 @@ private fun VideoSession(
         Box(Modifier.fillMaxSize()
             .pointerInput(player, ratio) {
                 awaitEachGesture {
-                    awaitFirstDown(false, PointerEventPass.Initial)
+                    val down = awaitFirstDown(false, PointerEventPass.Initial).position
                     var pinch = false
                     do {
                         val e = awaitPointerEvent(PointerEventPass.Initial)
                         val count = e.changes.count { it.pressed }
-                        if (count >= 2) pinch = true
-                        if (pinch || (videoScale > 1f && count > 0 && e.calculatePan().getDistance() > 0f)) {
+                        if (count >= 2 || (videoScale > 1f && e.changes.any {
+                                it.pressed && (it.position - down).getDistance() > viewConfiguration.touchSlop
+                            })) pinch = true
+                        if (pinch) {
                             if (count > 0 && e.changes.any { it.pressed && it.previousPressed }) {
                                 val next = (videoScale * e.calculateZoom()).coerceIn(1f, 4f)
                                 val center = e.calculateCentroid(false) - Offset(size.width/2f, size.height/2f)
@@ -657,13 +794,13 @@ private fun VideoSession(
                 }
             }
             .pointerInput(Unit) {
-                detectTapGestures(
-                    onTap = { setControls(!controls) },
-                    onDoubleTap = { offset ->
+                mediaTaps(
+                    single = { setControls(!controls) },
+                    double = { offset ->
                         if (videoScale > 1f) {
                             videoScale = 1f
                             pan = Offset.Zero
-                            return@detectTapGestures
+                            return@mediaTaps
                         }
                         val forward = offset.x > size.width / 2f
                         seekBy(if (forward) 10_000L else -10_000L)
@@ -707,7 +844,8 @@ private fun VideoSession(
         }
 
         androidx.compose.animation.AnimatedVisibility(controlsVisible, Modifier.fillMaxSize(),
-            enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(90)),
+            exit = androidx.compose.animation.ExitTransition.None) {
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp)
                     .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))))
@@ -825,19 +963,22 @@ internal class ComicShelf : java.io.Closeable {
     private var parked: Entry? = null
     private var closed = false
 
-    @Synchronized fun take(key: String): Entry? {
-        val entry = parked ?: return null
-        parked = null
+    fun take(key: String): Entry? {
+        // Locking the vault must not wait for validation or removal of thousands of files.
+        val entry = synchronized(this) { parked.also { parked = null } } ?: return null
         if (entry.key == key && entry.input.isFile && entry.book.pages.all { it.file.isFile }) return entry
         entry.discard()
         return null
     }
 
-    @Synchronized fun save(entry: Entry): Boolean {
-        if (closed || parked != null || entry.book.pages.isEmpty() ||
-            !entry.book.pages.all { it.extracted } || entry.book.dir.usableSpace < 128L * 1024 * 1024) return false
-        parked = entry
-        return true
+    fun save(entry: Entry): Boolean {
+        if (entry.book.pages.isEmpty() || !entry.book.pages.all { it.extracted } ||
+            entry.book.dir.usableSpace < 128L * 1024 * 1024) return false
+        return synchronized(this) {
+            if (closed || parked != null) return false
+            parked = entry
+            true
+        }
     }
 
     @Synchronized override fun close() {
@@ -1083,17 +1224,18 @@ private fun CbzReaderContent(
     }
     LaunchedEffect(pager.currentPage) { if (!verticalMode) zoom.reset() } // halaman baru mulai dari ukuran normal
     val density = LocalDensity.current
+    var scrub by remember(book, verticalMode) { mutableStateOf<Float?>(null) }
     val scrollConnection = remember(onInteraction) {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (consumed.y != 0f) onInteraction()
+                if (consumed.y != 0f && source == NestedScrollSource.UserInput) onInteraction()
                 return Offset.Zero
             }
         }
     }
     var previousPage by remember(file) { mutableIntStateOf(pager.currentPage) }
     LaunchedEffect(pager.currentPage) {
-        if (pager.currentPage != previousPage) onInteraction()
+        if (pager.currentPage != previousPage && pager.isScrollInProgress) onInteraction()
         previousPage = pager.currentPage
     }
     if (names.isEmpty()) {
@@ -1117,24 +1259,26 @@ private fun CbzReaderContent(
             }
         } else {
             HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !zoomed) { page ->
-                CbzPage(book, page, vertical = false)
+                CbzPage(book, page, vertical = false, active = page == pager.settledPage)
             }
         }
         }
         if (verticalMode) {
+            var dragPage by remember(book) { mutableStateOf<Int?>(null) }
             if (controlsVisible) Canvas(
                 Modifier.align(Alignment.CenterEnd).fillMaxHeight(.46f).width(28.dp)
-                    .pointerInput(names.size) {
+                    .pointerInput(book) {
+                        fun target(y: Float) = (y / size.height.coerceAtLeast(1) * names.size)
+                            .toInt().coerceIn(names.indices)
                         detectDragGestures(
-                            onDragStart = { p ->
-                                scope.launch { verticalListState.scrollToItem((p.y / size.height * names.size).toInt().coerceIn(0, names.lastIndex)) }
+                            onDragStart = { dragPage = target(it.y) },
+                            onDrag = { change, _ -> change.consume(); dragPage = target(change.position.y) },
+                            onDragEnd = {
+                                val destination = dragPage
+                                dragPage = null
+                                if (destination != null) scope.launch { verticalListState.scrollToItem(destination) }
                             },
-                            onDrag = { change, _ ->
-                                change.consume()
-                                scope.launch { verticalListState.scrollToItem((change.position.y / size.height * names.size).toInt().coerceIn(0, names.lastIndex)) }
-                            },
-                            onDragEnd = { onInteraction() },
-                            onDragCancel = { onInteraction() }
+                            onDragCancel = { dragPage = null }
                         )
                     }
             ) {
@@ -1142,7 +1286,7 @@ private fun CbzReaderContent(
                 val thumbH = (h / names.size.coerceAtLeast(1)).coerceAtLeast(30.dp.toPx())
                 val first = verticalListState.layoutInfo.visibleItemsInfo.firstOrNull()
                 val fraction = verticalListState.firstVisibleItemScrollOffset.toFloat() / (first?.size ?: 1).coerceAtLeast(1)
-                val ratio = if (!verticalListState.canScrollForward) 1f else
+                val ratio = dragPage?.let { it.toFloat() / names.lastIndex.coerceAtLeast(1) } ?: if (!verticalListState.canScrollForward) 1f else
                     (verticalListState.firstVisibleItemIndex + fraction) / names.size.coerceAtLeast(1)
                 val y = (h - thumbH) * ratio.coerceIn(0f, 1f)
                 drawRoundRect(Color(0x55888888), Offset(size.width / 2 - 2.dp.toPx(), 0f),
@@ -1152,7 +1296,8 @@ private fun CbzReaderContent(
             }
         }
         androidx.compose.animation.AnimatedVisibility(controlsVisible, Modifier.fillMaxSize(),
-            enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) { Box(Modifier.fillMaxSize()) {
+            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(90)),
+            exit = androidx.compose.animation.ExitTransition.None) { Box(Modifier.fillMaxSize()) {
             // Zoom tetap aktif lewat pinch dua jari dan ketuk dua kali; tombol samping dihilangkan.
             Row(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState())
@@ -1188,11 +1333,13 @@ private fun CbzReaderContent(
                 if (toggleLock != null) IconButton(onClick = { previous?.invoke() }, enabled = previous != null) {
                     Icon(Icons.Default.SkipPrevious, tr("Komik sebelumnya"), tint = Color.White.copy(alpha = if (previous == null) .32f else 1f))
                 }
-                Text("${currentIndex + 1}", color = Color.White)
+                Text("${(scrub?.roundToInt()?.coerceIn(names.indices) ?: currentIndex) + 1}", color = Color.White)
                 Slider(
-                    value = currentIndex.toFloat(),
-                    onValueChange = { value ->
-                        val target = value.toInt().coerceIn(0, names.lastIndex)
+                    value = scrub ?: currentIndex.toFloat(),
+                    onValueChange = { scrub = it },
+                    onValueChangeFinished = {
+                        val target = (scrub ?: currentIndex.toFloat()).roundToInt().coerceIn(names.indices)
+                        scrub = null
                         if (verticalMode) scope.launch { verticalListState.scrollToItem(target) }
                         else scope.launch { pager.scrollToPage(target) }
                     },
@@ -1281,9 +1428,9 @@ private fun Modifier.cbzZoom(z: CbzZoom, zoomed: Boolean, onTap: () -> Unit, onI
             }
         }
         .pointerInput(z) {
-            detectTapGestures(
-                onTap = { tap() },
-                onDoubleTap = { p ->
+            mediaTaps(
+                single = { tap() },
+                double = { p ->
                     if (z.scale > 1.001f) z.reset()
                     else z.zoomBy(2.5f, p.x - size.width / 2f, p.y - size.height / 2f)
                 }
@@ -1324,12 +1471,12 @@ private object ViewerImages {
 }
 
 @Composable
-private fun CbzPage(book: CbzBook, index: Int, vertical: Boolean) {
+private fun CbzPage(book: CbzBook, index: Int, vertical: Boolean, active: Boolean = true) {
     val page = book.pages[index]
     val context = LocalContext.current
     val pageModifier = if (vertical) Modifier.fillMaxWidth().aspectRatio(page.ratio) else Modifier.fillMaxSize()
     var retry by remember(book, index) { mutableIntStateOf(0) }
-    val extracted by produceState<Boolean?>(if (page.extracted && page.file.isFile) true else null, book, index, retry) {
+    val extracted by produceState<Boolean?>(if (page.extracted) true else null, book, index, retry) {
         value = try {
             book.ensureExtracted(page)
         } catch (error: kotlinx.coroutines.CancellationException) {
@@ -1347,7 +1494,8 @@ private fun CbzPage(book: CbzBook, index: Int, vertical: Boolean) {
                 model = request,
                 imageLoader = ViewerImages.loader(context),
                 contentDescription = "${tr("Halaman")} ${index + 1}",
-                modifier = pageModifier.background(Color(0xFF090C12)).mediaDetail().graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen },
+                modifier = pageModifier.background(Color(0xFF090C12)).graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen },
+                colorFilter = if (LocalHd.current) detailFilter else null,
                 contentScale = if (vertical) ContentScale.FillWidth else ContentScale.Fit
             )
         } else if (extracted == false) {
@@ -1367,8 +1515,8 @@ private fun CbzPage(book: CbzBook, index: Int, vertical: Boolean) {
         if (extracted == false || decodeFailed) {
             CbzPageError(pageModifier, index, retry = { retry++ })
         } else if (bitmap != null) {
-            Image(bitmap!!.asImageBitmap(), "${tr("Halaman")} ${index + 1}", pageModifier.background(Color(0xFF090C12)).mediaDetail(),
-                contentScale = if (vertical) ContentScale.FillWidth else ContentScale.Fit)
+            StillMedia(bitmap!!, "${tr("Halaman")} ${index + 1}", pageModifier.background(Color(0xFF090C12)),
+                if (vertical) ContentScale.FillWidth else ContentScale.Fit, active)
         } else {
             CbzPageLoading(pageModifier)
         }
@@ -1437,7 +1585,7 @@ private fun PdfPages(file: File, controls: Boolean, toggle: () -> Unit) {
             Box(Modifier.fillMaxSize().cbzZoom(zoom, zoom.scale > 1.001f, toggle, {}), Alignment.Center) {
                 if (done && image == null) Text(tr("Halaman gagal dimuat."), color = Color(0xFFB8DAFF))
                 else if (image == null) Text(tr("Memuat halaman %d…").format(index + 1), color = Color(0xFFB8DAFF))
-                else Image(image.asImageBitmap(), "${tr("Halaman")} ${index + 1}", Modifier.fillMaxSize().mediaDetail(), contentScale = ContentScale.Fit)
+                else StillMedia(image, "${tr("Halaman")} ${index + 1}", Modifier.fillMaxSize(), ContentScale.Fit, index == pager.settledPage)
             }
         }
         if (controls) {
