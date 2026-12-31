@@ -2,6 +2,8 @@ package com.example.privatevault
 
 import com.example.privatevault.data.ComicPages
 import com.example.privatevault.ui.CbzPageInfo
+import com.example.privatevault.ui.IndexedComic
+import com.example.privatevault.ui.extractPage
 import com.example.privatevault.ui.tr
 import com.example.privatevault.ui.uiLanguage
 import org.junit.Assert.*
@@ -88,6 +90,83 @@ class ReaderTest {
                     assertArrayEquals(pages[n], source.open("$n.jpg").use { it.readBytes() })
                 }
             }
+        }
+    }
+
+    // Simulate a non-seekable ZIP writer. Size and CRC are in a descriptor
+    // after the STORED payload, not in its local header (general purpose bit 3).
+    private fun streamedPage(image: ByteArray): ByteArray {
+        val name = "1.png".toByteArray()
+        val crc = java.util.zip.CRC32().apply { update(image) }.value.toInt()
+        val bytes = java.nio.ByteBuffer.allocate(256 + image.size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        with(bytes) {
+            putInt(0x04034b50).putShort(20).putShort(8).putShort(0).putInt(0)
+            putInt(0).putInt(0).putInt(0).putShort(name.size.toShort()).putShort(0).put(name)
+            put(image).putInt(0x08074b50).putInt(crc).putInt(image.size).putInt(image.size)
+            val start = position()
+            putInt(0x02014b50).putShort(20).putShort(20).putShort(8).putShort(0).putInt(0)
+            putInt(crc).putInt(image.size).putInt(image.size).putShort(name.size.toShort())
+            putInt(0).putInt(0).putInt(0).putInt(0).put(name)
+            val length = position() - start
+            putInt(0x06054b50).putInt(0).putShort(1).putShort(1).putInt(length).putInt(start).putShort(0)
+        }
+        return bytes.array().copyOf(bytes.position())
+    }
+
+    @Test fun encryptedStoredPageWithDescriptorDoesNotRequireFullCopy() {
+        val image = ByteArray(140000).also { java.util.Random(37).nextBytes(it) }
+        val cipher = com.google.crypto.tink.subtle.AesGcmHkdfStreaming(ByteArray(32), "HmacSha256", 32, 4096, 0)
+        val file = folder.newFile("stored.cbz")
+        val aad = file.name.toByteArray()
+        cipher.newEncryptingStream(file.outputStream(), aad).use { it.write(streamedPage(image)) }
+        val channel = cipher.newSeekableDecryptingChannel(file.inputStream().channel, aad)
+        IndexedComic(channel) { error("Unexpected full copy") }.use { book ->
+            val output = folder.newFile("result.png")
+            book.extractPage(book.names.single(), output)
+            assertArrayEquals(image, output.readBytes())
+        }
+    }
+
+    @Test fun interruptedPageRetriesFromTheBeginningAndReusesCompatibilityReader() {
+        val file = folder.newFile("seek.cbz")
+        val page = ByteArray(160000).also { java.util.Random(54).nextBytes(it) }
+        ZipOutputStream(file.outputStream()).use { zip ->
+            for (name in listOf("1.png", "2.png")) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(page)
+                zip.closeEntry()
+            }
+        }
+        val channel = file.inputStream().channel
+        var fail = false
+        var copies = 0
+        val broken = object : java.nio.channels.SeekableByteChannel by channel {
+            override fun read(buffer: java.nio.ByteBuffer): Int {
+                if (fail && channel.position() > 65536) throw java.io.IOException("Seek failed")
+                return channel.read(buffer)
+            }
+        }
+        IndexedComic(broken) { copies++; file.inputStream() }.use { book ->
+            fail = true
+            val target = folder.newFile("page.tmp")
+            assertThrows(java.io.IOException::class.java) { book.extractPage("1.png", target, false) }
+            assertTrue(target.length() in 1L until page.size.toLong())
+            assertEquals(0, copies)
+            for (name in book.names) {
+                book.extractPage(name, target)
+                assertArrayEquals(page, target.readBytes())
+            }
+            assertEquals(1, copies)
+        }
+        assertTrue(folder.root.listFiles()!!.none { it.name.startsWith("reader-") })
+    }
+
+    @Test fun corruptedBytesCannotBeAcceptedThroughFallback() {
+        val file = folder.newFile("corrupt.cbz")
+        file.writeBytes(streamedPage(ByteArray(100)).apply { this[37] = 1 })
+        IndexedComic(file.inputStream().channel) { file.inputStream() }.use { book ->
+            val target = folder.newFile("corrupt.tmp")
+            assertThrows(java.util.zip.ZipException::class.java) { book.extractPage("1.png", target) }
         }
     }
 
