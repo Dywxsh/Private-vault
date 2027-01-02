@@ -127,8 +127,6 @@ internal fun prepareCbzBook(ctx: Context, source: File): CbzBook =
 
 internal fun prepareCbzBook(ctx: Context, archive: ComicSource): CbzBook {
     val root = File(ctx.cacheDir, "cbz_pages")
-    val expiry = System.currentTimeMillis() - 30 * 60 * 1000L
-    root.listFiles()?.forEach { if (it.lastModified() < expiry) it.deleteRecursively() }
     val dir = File(root, "b" + System.nanoTime())
     try {
         require(dir.mkdirs())
