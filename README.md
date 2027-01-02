@@ -114,12 +114,14 @@ Panduan ini mengikuti kode di branch yang sedang dibaca. Lihat [catatan rilis](h
 - Kata sandi backup dan paket Quick Share baru minimal 12 karakter. Cadangan lama tetap menggunakan kata sandi aslinya.
 - Dialog PIN dan kata sandi tetap terlindungi saat izin tangkap layar aktif. Aplikasi membersihkan sisa cache pembaca dari proses sebelumnya ketika dimulai kembali.
 - Kunci otomatis juga berlaku saat memilih dokumen. Jika batas waktu terlewati, buka kunci untuk melanjutkan. Ulangi pemilihan jika proses aplikasi sudah ditutup Android.
-- Informasi favorit, sampul, urutan, riwayat backup dan lokasi asal di Sampah dipindah ke preferensi terenkripsi. Nama fisik berkas dan folder di penyimpanan privat masih dipertahankan.
+- Informasi favorit, sampul, urutan, riwayat backup dan lokasi asal di Sampah dipindah ke preferensi terenkripsi. File dan folder brankas memakai ID acak di penyimpanan privat. Nama yang kamu lihat tetap sama dan disimpan dalam indeks terenkripsi. Migrasi dimulai setelah brankas dibuka.
 - Saat sidik jari berubah, gunakan PIN lalu matikan dan aktifkan kembali biometrik di Pengaturan bila diperlukan.
 
 Lihat [tahapan dan pengujian](ANDROID-1.6.0.md) untuk status persiapan.
 
 > [!IMPORTANT]
+> **Sebelum menguji 1.6.0**, buat backup penuh dan uji pemulihannya di perangkat terpisah. Versi 1.5.3 tidak dapat membaca tata letak privat setelah migrasi. Pulihkan dulu isi Sampah yang ingin kamu simpan karena backup penuh tidak menyertakan Sampah.
+>
 > Menghapus aplikasi atau datanya juga menghapus brankas lokal. Jika Android menolak pembaruan, simpan dan uji cadangan sebelum mempertimbangkan pemasangan ulang.
 
 ## Cadangan dan pemulihan
@@ -151,7 +153,7 @@ Cocokkan hasil `certificate SHA-256 digest` dengan sidik jari sertifikat rilis y
 
 ## Pengembangan
 
-Kotlin dan Jetpack Compose membentuk antarmuka Android. Media3 menangani video, Coil memuat gambar, dan Android Keystore melindungi kunci lokal. Nama file di penyimpanan privat dan salinan yang diekspor perlu kamu lindungi secara terpisah.
+Kotlin dan Jetpack Compose membentuk antarmuka Android. Media3 menangani video, Coil memuat gambar, dan Android Keystore melindungi kunci lokal. Jumlah dan ukuran file masih bisa terlihat jika seseorang mendapat akses ke penyimpanan privat. Salinan yang diekspor ke luar brankas perlu kamu lindungi secara terpisah.
 
 | Lokasi | Tanggung jawab |
 | --- | --- |
