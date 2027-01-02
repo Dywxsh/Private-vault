@@ -38,9 +38,11 @@ Penggantian nama tidak menyalin atau mendekripsi seluruh media. Masih dibutuhkan
 
 ## Tahap 3 · Situs dan izin
 
-- [ ] Jadwalkan pembersihan laporan crash meski tidak ada kiriman baru. Uji dengan data sintetis, batasi akses dan periksa log serta retensi.
-- [ ] Selaraskan privasi, ketentuan, tautan unduhan cadangan dan daftar lisensi dengan versi yang akan dirilis. Sertakan pemberitahuan libarchive dan periksa hak atas aset.
-- [ ] Verifikasi jalur laporan privat. Tinjau nama dan logo sebelum promosi. Jangan mengubah nama atau titik akses APK lama tanpa keputusan pemilik.
+- [x] Tampilkan pemberitahuan libarchive dan pustaka native, Public Suffix List dan Apache-2.0 di Dukungan & tips → Lisensi dan atribusi. Gradle membuat inventaris modul rilis saat build. Inventaris dapat memuat BOM dan kode yang dibuang R8. Tinjau ulang teks atribusi bila dependensi berubah.
+- [x] Siapkan pembaruan privasi, ketentuan, keamanan, lisensi dan tautan unduh cadangan pada [branch pengembangan situs](https://github.com/Dywxsh/astra-vault-web/tree/feature/web-1.6.0-privacy). Siapkan penghapusan laporan lebih dari 30 hari lewat Worker terjadwal. Uji dengan data sintetis.
+- [ ] Uji Worker pada D1 terpisah, tinjau akses dan log, lalu aktifkan dan verifikasi jadwal produksi sebelum menyatakan penghapusan berkala sudah berjalan. Periksa kembali retensi setelah pemulihan D1.
+- [ ] Sediakan kontak privat untuk permintaan privasi dan pastikan jalur pelaporan keamanan benar-benar tersedia. Jangan meminta laporan sensitif di Issues.
+- [ ] Periksa bukti hak pakai logo, ilustrasi, animasi dan media demo. Tinjau merek sebelum promosi. Jangan mengubah identitas aplikasi atau titik akses APK lama tanpa keputusan pemilik.
 
 ## Pemeriksaan sebelum rilis
 
