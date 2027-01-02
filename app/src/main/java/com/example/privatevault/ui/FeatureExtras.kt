@@ -33,6 +33,16 @@ internal fun FeatureNotes() = Unit
 internal fun SupportLinks() {
     var guide by remember { mutableStateOf(false) }
     if (guide) Tips { guide = false }
+    var licenses by remember { mutableStateOf(false) }
+    val licenseTitle = when (uiLanguage) {
+        "en" -> "Licenses & credits"
+        "es" -> "Licencias y créditos"
+        "de" -> "Lizenzen und Quellen"
+        "zh" -> "许可与致谢"
+        "ja" -> "ライセンスと謝辞"
+        else -> "Lisensi dan atribusi"
+    }
+    if (licenses) OfflineNotices(licenseTitle) { licenses = false }
     var open by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     fun visit(address: String) {
@@ -54,8 +64,47 @@ internal fun SupportLinks() {
             ActionRow(Icons.Default.MenuBook, tr("Panduan fitur & tips")) { open = false; guide = true }
             ActionRow(Icons.Default.Language, tr("Situs resmi Astra Vault")) { visit("https://astravaultapp.pages.dev/#atas") }
             ActionRow(Icons.Default.HelpOutline, tr("Bantuan · FAQ")) { visit("https://astravaultapp.pages.dev/hubungi") }
+            ActionRow(Icons.Default.Description, licenseTitle) { open = false; licenses = true }
         }
     }, confirmButton = { CancelButton(tr("Tutup")) { open = false } })
+}
+
+@Composable
+private fun OfflineNotices(title: String, close: () -> Unit) {
+    val assets = LocalContext.current.assets
+    val docs = remember { listOf("NOTICE.txt", "components.txt", "Apache-2.0.txt") }
+    var selected by remember { mutableIntStateOf(0) }
+    AlertDialog(onDismissRequest = close,
+        confirmButton = { CancelButton(tr("Tutup"), onClick = close) },
+        title = { Text(title) },
+        text = {
+            Column {
+                ScrollableTabRow(selectedTabIndex = selected, edgePadding = 0.dp) {
+                    docs.forEachIndexed { index, label ->
+                        Tab(selected = selected == index, onClick = { selected = index },
+                            text = { Text(label.removeSuffix(".txt")) })
+                    }
+                }
+                key(selected) {
+                    val file = docs[selected]
+                    val lines by produceState<List<String>?>(null, file) {
+                        value = withContext(Dispatchers.IO) {
+                            try { assets.open("licenses/$file").bufferedReader().use { it.readLines() } }
+                            catch (_: java.io.IOException) { emptyList() }
+                        }
+                    }
+                    when {
+                        lines == null -> CircularProgressIndicator()
+                        lines.isNullOrEmpty() -> Text(tr("File tidak dapat dibuka"))
+                        else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                            items(lines.orEmpty()) { line ->
+                                Text(line, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+        })
 }
 
 @Composable
