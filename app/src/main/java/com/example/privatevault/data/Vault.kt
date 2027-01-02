@@ -43,12 +43,12 @@ data class VaultFile(val file: File) {
 }
 
 // Resolve only saved paths, including when a large backup is in progress.
-internal fun favoriteMedia(root: File, paths: Set<String>): List<VaultFile> {
+internal fun favoriteMedia(root: File, paths: Set<String>, resolve: (File) -> File? = { it }): List<VaultFile> {
     if (paths.isEmpty()) return emptyList()
-    return paths.asSequence().map { File(it) }.filter { file ->
+    return paths.asSequence().mapNotNull { resolve(File(it)) }.filter { file ->
         val parent = file.parentFile
         val inVault = parent == root || (parent != null && parent.parentFile == root && !parent.name.startsWith("."))
-        inVault && file.isFile && runCatching { file.canonicalFile == file }.getOrDefault(false)
+        inVault && file.isFile && runCatching { file.diskFile.canonicalFile == file.diskFile }.getOrDefault(false)
     }.map(::VaultFile).filter { it.type != null }
         .map { it to it.file.lastModified() }.sortedByDescending { it.second }.map { it.first }.toList()
 }
@@ -56,7 +56,7 @@ internal fun favoriteMedia(root: File, paths: Set<String>): List<VaultFile> {
 /**
  * Semua file & thumbnail dienkripsi (AES-256-GCM via Jetpack Security, kunci di Android Keystore)
  * dan disimpan di filesDir/vault. Untuk dilihat, file didekripsi sementara ke cacheDir lalu dihapus.
- * Catatan: nama file (bukan isinya) tetap terbaca di dalam penyimpanan privat aplikasi.
+ * Nama logis dipisahkan dari ID penyimpanan melalui indeks terenkripsi.
  */
 class VaultRepository(private val ctx: Context) {
     private val root = File(ctx.filesDir, "vault").apply { mkdirs(); File(this, ".nomedia").createNewFile() }
@@ -66,9 +66,19 @@ class VaultRepository(private val ctx: Context) {
     private val trashPrefs by lazy { PrivateMetadata.open(ctx, "vault_trash", master) }
     private val prefs by lazy { PrivateMetadata.open(ctx, "vault_meta", master) }
 
+    private val tree by lazy {
+        NameIndex.open(ctx, root) { key ->
+            val fields = trashPrefs.getString(key, null)?.split("|", limit = 4)
+            if (fields?.firstOrNull() == "v2")
+                fields.getOrNull(2)?.let { String(Base64.decode(it, Base64.NO_WRAP)) }
+            else fields?.getOrNull(1)
+        }
+    }
+
     internal fun prepareMetadata() {
         prefs
         trashPrefs
+        tree
     }
     private val master by lazy { MasterKey.Builder(ctx).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build() }
     private val labels by lazy {
@@ -86,7 +96,7 @@ class VaultRepository(private val ctx: Context) {
     // Sealed files receive a fresh random header on every write, including restores.
     internal fun indexKey(file: File): String {
         val header = ByteArray(32)
-        java.io.DataInputStream(file.inputStream()).use { it.readFully(header) }
+        java.io.DataInputStream(file.diskFile.inputStream()).use { it.readFully(header) }
         return android.util.Base64.encodeToString(header, 2) + ":" + file.length() + ":" + file.lastModified()
     }
 
@@ -139,29 +149,55 @@ class VaultRepository(private val ctx: Context) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
 
-    private fun enc(f: File) = EncryptedFile.Builder(ctx, f, master, EncryptedFile.FileEncryptionScheme.AES256_GCM_HKDF_4KB).build()
+    private fun enc(f: File): EncryptedFile {
+        check(f !is VaultNode)
+        return EncryptedFile.Builder(ctx, f, master, EncryptedFile.FileEncryptionScheme.AES256_GCM_HKDF_4KB).build()
+    }
+
+    private fun mediaInput(file: File): InputStream {
+        check(file is VaultNode && !file.record.directory)
+        return streaming.openVaultStream(file)
+    }
+
+    // Older thumbnails were sealed under their original basename. A regenerated
+    // preview uses the opaque ID. Authenticate each read before decoding.
+    private fun previewBytes(file: File, oldName: String): ByteArray = try {
+        enc(file).openFileInput().use { it.readBytes() }
+    } catch (e: IOException) {
+        if (oldName == file.name) throw e
+        file.inputStream().use { raw ->
+            streaming.newDecryptingStream(raw, oldName.toByteArray()).use { it.readBytes() }
+        }
+    }
+
     internal fun shareInput(item: VaultFile): InputStream {
         val parent = item.file.parentFile ?: throw IOException()
         require(parent == root || (parent.parentFile == root && !parent.name.startsWith(".")))
         require(item.type != null && item.file.isFile)
-        return enc(item.file).openFileInput()
+        return mediaInput(item.file)
     }
 
     // EncryptedFile authenticates the basename. Move the whole directory, never rename a sealed file.
+    private val inboxes = java.util.WeakHashMap<File, MutableMap<String, String>>()
     internal fun stageIncoming(): File =
         java.nio.file.Files.createTempDirectory(ctx.cacheDir.toPath(), "dhika-inbox-").toFile()
 
     internal fun incomingOutput(stage: File, name: String): OutputStream {
         require(stage.parentFile == ctx.cacheDir && stage.name.startsWith("dhika-inbox-"))
         require(name == File(name).name && !name.startsWith(".") && VaultFile(File(name)).type != null)
-        return enc(unique(stage, name)).openFileOutput()
+        val names = synchronized(inboxes) { inboxes.getOrPut(stage) { mutableMapOf() } }
+        val id = ".av2-" + java.util.UUID.randomUUID()
+        var actual = name
+        var n = 1
+        while (actual in names.values) actual = "${File(name).nameWithoutExtension} (${n++}).${File(name).extension}"
+        names[id] = actual
+        return enc(File(stage, id)).openFileOutput()
     }
 
     internal fun acceptIncoming(stage: File): String {
         require(stage.parentFile == ctx.cacheDir && stage.name.startsWith("dhika-inbox-"))
-        val target = File(root, "Diterima " + System.currentTimeMillis())
-        check(!target.exists() && stage.renameTo(target))
-        return target.name
+        val names = synchronized(inboxes) { checkNotNull(inboxes.remove(stage)) }
+        return tree.accept(stage, "Diterima " + System.currentTimeMillis(), names)
     }
 
     // Use AndroidX EncryptedFile's existing keyset and filename AAD for seekable reads.
@@ -187,11 +223,8 @@ class VaultRepository(private val ctx: Context) {
     }
 
     private fun openMediaChannel(item: VaultFile): java.nio.channels.SeekableByteChannel {
-        require(item.file.canonicalFile.toPath().startsWith(root.canonicalFile.toPath()))
-        val cipher = streaming
-        val channel = item.file.inputStream().channel
-        return try { cipher.newSeekableDecryptingChannel(channel, item.name.toByteArray()) }
-        catch (e: Exception) { channel.close(); throw e }
+        require(item.file is VaultNode && item.file.disk.canonicalFile.toPath().startsWith(root.canonicalFile.toPath()))
+        return streaming.openVaultChannel(item.file)
     }
 
     private fun copyMeasured(input: InputStream, output: java.io.OutputStream, size: Long, tick: (Float)->Unit): Long {
@@ -215,9 +248,9 @@ class VaultRepository(private val ctx: Context) {
         enc(dest).openFileOutput().use { output ->
             plain.inputStream().use { input -> copyMeasured(if (digest == null) input else java.security.DigestInputStream(input,digest),output,plain.length(),tick) }
         }
-    private fun decryptTo(src: File, dest: File) { enc(src).openFileInput().use { i -> dest.outputStream().use { i.copyTo(it) } } }
-    private fun thumbFile(f: File) = File(File(f.parentFile, ".thumbs").apply { mkdirs() }, f.name + ".jpg")
-    private fun noneMarker(f: File) = File(File(f.parentFile, ".thumbs").apply { mkdirs() }, f.name + if (f.extension.equals("cbz", true)) ".v3.none" else ".none")
+    private fun decryptTo(src: File, dest: File) { mediaInput(src).use { i -> dest.outputStream().use { i.copyTo(it) } } }
+    private fun thumbFile(f: File) = File(File(f.diskFile.parentFile, ".thumbs").apply { mkdirs() }, f.diskFile.name + ".jpg")
+    private fun noneMarker(f: File) = File(File(f.diskFile.parentFile, ".thumbs").apply { mkdirs() }, f.diskFile.name + if (f.extension.equals("cbz", true)) ".v3.none" else ".none")
     private fun coverKey(f: File) = "cover:" + (f.parentFile?.name ?: "") + "/" + f.name
     /** Halaman CBZ yang dipilih pengguna sebagai sampul, atau null bila memakai sampul otomatis. */
     fun coverOf(f: VaultFile): String? = prefs.getString(coverKey(f.file), null)
@@ -235,21 +268,35 @@ class VaultRepository(private val ctx: Context) {
     /* ---- folder ---- */
     fun rootFolder(): File = root
     fun rootFiles(): List<VaultFile> = listMedia(root)
-    fun folders(): List<File> = root.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }?.sortedBy { it.name.lowercase() } ?: emptyList()
+    fun folders(): List<File> = tree.children(root).filter { it.record.directory }.sortedBy { it.name.lowercase() }
     private fun safeFolderName(name: String): String? {
         val cleaned = name.trim().replace(Regex("[/\\\\]"), "_")
         return cleaned.replace('|', '_').takeIf { it.isNotBlank() && it != "." && it != ".." && !it.startsWith(".") }
     }
     fun createFolder(name: String): Boolean {
         val safe = safeFolderName(name) ?: return false
-        return unique(root, safe, directory = true).mkdir()
+        return runCatching { tree.folder(safe) }.isSuccess
     }
     fun renameFolder(f: File, name: String): Boolean {
         val safe = safeFolderName(name) ?: return false
         if (f.parentFile != root || !f.isDirectory || safe == f.name) return false
-        val target = unique(root, safe, directory = true)
+        val target = runCatching { tree.rename(f, safe) }.getOrNull() ?: return false
         val oldPrefix = f.absolutePath + File.separator
-        if (!f.renameTo(target)) return false
+        val oldCoverPrefix = "cover:" + f.name + "/"
+        val meta = prefs.all
+        prefs.edit {
+            for ((key, value) in meta) {
+                if (key.startsWith(oldCoverPrefix) && value is String) {
+                    remove(key)
+                    putString("cover:" + target.name + "/" + key.removePrefix(oldCoverPrefix), value)
+                }
+            }
+            val sort = meta["sort:" + f.absolutePath] as? String
+            if (sort != null) {
+                remove("sort:" + f.absolutePath)
+                putString("sort:" + target.absolutePath, sort)
+            }
+        }
         labels.all.keys.filter { it.startsWith(oldPrefix) }.forEach { relocateTags(File(it), File(target, it.removePrefix(oldPrefix))) }
         // Favorit disimpan berdasarkan path, jadi harus ikut diperbarui ke nama folder baru.
         val favs = prefs.getStringSet("fav", emptySet())!!
@@ -284,7 +331,7 @@ class VaultRepository(private val ctx: Context) {
         }
         if (files(f).isNotEmpty()) return false
         prefs.edit { remove("folder-cover:" + f.name) }
-        return f.deleteRecursively()
+        return tree.delete(f)
     }
 
     /* ---- file ---- */
@@ -299,7 +346,7 @@ class VaultRepository(private val ctx: Context) {
             .map { it.first }.toList()
 
     private fun mediaIn(dir: File): List<VaultFile> =
-        dir.listFiles { file -> file.isFile }.orEmpty().map(::VaultFile).filter { it.type != null }
+        tree.children(dir).filterNot { it.record.directory }.map(::VaultFile).filter { it.type != null }
 
     private fun listMedia(dir: File): List<VaultFile> =
         mediaIn(dir).map { it to it.file.lastModified() }.sortedByDescending { it.second }.map { it.first }
@@ -307,13 +354,15 @@ class VaultRepository(private val ctx: Context) {
 
     /** Simpan byte file asli terenkripsi; thumbnail terkompresi disimpan terpisah sebagai preview. */
     private fun store(plain: File, folder: File, name: String, coverEntry: String? = null, tick: (Float)->Unit = {}): File {
-        val dest = unique(folder, name)
+        require(File(name).name == name && VaultFile(File(name)).type != null)
+        val digest = if (VaultFile(File(name)).type == MediaType.COMIC) null else MessageDigest.getInstance("SHA-256")
+        val dest = tree.create(folder, name) { stage ->
+            if (encryptFrom(plain, stage, tick, digest) != plain.length())
+                throw IOException("Tidak semua byte file asli tersimpan")
+        }
         try {
-            val digest = if (VaultFile(dest).type == MediaType.COMIC) null else java.security.MessageDigest.getInstance("SHA-256")
-            val encryptedBytes = encryptFrom(plain, dest, tick, digest)
             var duration = 0L
             var visual: Long? = null
-            if (encryptedBytes != plain.length()) throw IOException("Tidak semua byte file asli tersimpan")
             if (coverEntry != null) setCoverEntry(dest, coverEntry)
             runCatching {
                 val bitmap = makeThumb(plain, coverEntry) { duration = it } ?: return@runCatching
@@ -336,7 +385,7 @@ class VaultRepository(private val ctx: Context) {
             }
             return dest
         } catch (error: Exception) {
-            dest.delete()
+            tree.delete(dest)
             thumbFile(dest).delete()
             setCoverEntry(dest, null)
             throw error
@@ -406,7 +455,7 @@ class VaultRepository(private val ctx: Context) {
         val plain = runCatching { decryptTemporary(f, cache) }.getOrNull() ?: return false
         return try {
             val dest = runCatching { store(plain, to, f.name, coverOf(f)) }.getOrNull() ?: return false
-            if (!f.file.delete()) { dest.delete(); return false }
+            if (!tree.delete(f.file)) { tree.delete(dest); thumbFile(dest).delete(); return false }
             thumbFile(f.file).delete()
             setCoverEntry(f.file, null)
             noneMarker(f.file).delete()
@@ -423,31 +472,29 @@ class VaultRepository(private val ctx: Context) {
         return try { runCatching { store(plain, destination, f.name, coverOf(f)) }.isSuccess }
         finally { plain.delete() }
     }
-    private fun reencryptFile(source: File, destination: File): Boolean {
-        val temp = File(cache, "move_${System.nanoTime()}.tmp")
-        return try {
-            decryptTo(source, temp)
-            encryptFrom(temp, destination)
-            true
-        } catch (_: Exception) {
-            destination.delete()
-            false
-        } finally { temp.delete() }
+    private fun transferPreview(old: File, oldName: String, target: File) {
+        if (!old.isFile) return
+        // A stale thumbnail can always be rebuilt from the encrypted media.
+        runCatching {
+            val bytes = previewBytes(old, oldName)
+            enc(target).openFileOutput().use { it.write(bytes) }
+        }.onFailure { target.delete() }
+        old.delete()
     }
 
     fun delete(f: VaultFile): Boolean {
-        val dest = unique(trashDir, "${System.currentTimeMillis()}_${f.name}")
-        val originalFolder = if (f.file.parentFile == root) "__ROOT__" else f.file.parentFile?.name.orEmpty()
-        if (runCatching { f.file.renameTo(dest) }.getOrDefault(false)) {
-            val thumb = thumbFile(f.file)
-            val trashThumb = File(trashDir, dest.name + ".thumb")
-            if (thumb.isFile && reencryptFile(thumb, trashThumb)) thumb.delete()
-            relocateTags(f.file, dest)
-            val deletedAt = System.currentTimeMillis()
-            val encodedFolder = Base64.encodeToString(originalFolder.toByteArray(), Base64.NO_WRAP)
-            val encodedName = Base64.encodeToString(f.name.toByteArray(), Base64.NO_WRAP)
-            trashPrefs.edit { putString(dest.name, "v2|${encodedFolder}|${encodedName}|${deletedAt}") }
-        } else return false
+        val folder = if (f.file.parentFile == root) "__ROOT__" else f.file.parentFile?.name.orEmpty()
+        val deletedAt = System.currentTimeMillis()
+        val encodedFolder = Base64.encodeToString(folder.toByteArray(), Base64.NO_WRAP)
+        val encodedName = Base64.encodeToString(f.name.toByteArray(), Base64.NO_WRAP)
+        val dest = runCatching {
+            tree.relocate(f.file, trashDir, "${deletedAt}_${f.name}") { key ->
+                check(trashPrefs.edit().putString(key, "v2|$encodedFolder|$encodedName|$deletedAt").commit())
+            }
+        }.getOrNull() ?: return false
+        transferPreview(thumbFile(f.file), f.file.mediaAad + ".jpg", File(trashDir, dest.disk.name + ".thumb"))
+        noneMarker(f.file).delete()
+        relocateTags(f.file, dest)
         setFav(f, false)
         thumbMem.remove(f.file.absolutePath)
         return true
@@ -456,10 +503,10 @@ class VaultRepository(private val ctx: Context) {
     data class TrashedFile(val file: File, val originalName: String, val deletedAt: Long)
 
     fun trashThumb(item: TrashedFile): Bitmap? {
-        val thumbnail = File(trashDir, item.file.name + ".thumb")
+        val thumbnail = File(trashDir, item.file.diskFile.name + ".thumb")
         val fromSavedThumb = runCatching {
             if (!thumbnail.isFile) null else {
-                decodeThumb(enc(thumbnail).openFileInput().use { it.readBytes() })
+                decodeThumb(previewBytes(thumbnail, item.file.name + ".thumb"))
             }
         }.getOrNull()
         if (fromSavedThumb != null) return fromSavedThumb
@@ -475,7 +522,7 @@ class VaultRepository(private val ctx: Context) {
     fun trashedFiles(): List<TrashedFile> {
         val now = System.currentTimeMillis()
         val result = mutableListOf<TrashedFile>()
-        trashDir.listFiles()?.filter { it.isFile && !it.name.endsWith(".thumb") }?.forEach { file ->
+        tree.children(trashDir).forEach { file ->
             val meta = trashPrefs.getString(file.name, null)
             if (meta == null) {
                 // Metadata hilang? Pertahankan file agar tidak terhapus otomatis.
@@ -486,8 +533,8 @@ class VaultRepository(private val ctx: Context) {
                 val originalName = if (isV2) runCatching { String(Base64.decode(p[2], Base64.NO_WRAP)) }.getOrDefault(file.name) else p.getOrNull(1) ?: file.name
                 val deletedAt = (if (isV2) p.getOrNull(3) else p.getOrNull(2))?.toLongOrNull() ?: file.lastModified()
                 if (now - deletedAt >= 30L * 24 * 60 * 60 * 1000) {
-                    file.delete(); File(trashDir, file.name + ".thumb").delete()
-                    trashPrefs.edit { remove(file.name) }
+                    val item = TrashedFile(file, originalName, deletedAt)
+                    if (!permanentlyDelete(item)) result += item
                 } else result += TrashedFile(file, originalName, deletedAt)
             }
         }
@@ -501,36 +548,22 @@ class VaultRepository(private val ctx: Context) {
         val folderName = if (isV2) runCatching { String(Base64.decode(p[1], Base64.NO_WRAP)) }.getOrDefault("") else p.firstOrNull().orEmpty()
         val originalName = if (isV2) runCatching { String(Base64.decode(p[2], Base64.NO_WRAP)) }.getOrDefault(item.originalName) else item.originalName
         if (folderName.isBlank() || (folderName != "__ROOT__" && (folderName == "." || folderName == ".." || folderName.contains("/") || folderName.contains("\\")))) return false
-        val folder = if (folderName == "__ROOT__") root else File(root, folderName)
-        if (!folder.exists() && !folder.mkdirs()) return false
-        if (folder != root && folder.parentFile != root) return false
-        if (!folder.isDirectory) return false
-        val dest = unique(folder, originalName)
-        // EncryptedFile authenticates the original basename. Restore under it before
-        // re-encrypting a conflicting name so neither copy becomes unreadable.
-        if (dest.name == originalName) {
-            if (!item.file.renameTo(dest)) return false
-        } else {
-            val stage = File(trashDir, ".restore-" + System.nanoTime())
-            if (!stage.mkdir()) return false
-            val source = File(stage, originalName)
-            try {
-                item.file.copyTo(source)
-                if (!reencryptFile(source, dest)) return false
-                if (!item.file.delete()) { dest.delete(); return false }
-            } finally { stage.deleteRecursively() }
-        }
+        if (VaultFile(File(originalName)).type == null || File(originalName).name != originalName) return false
+        val dest = runCatching {
+            val folder = if (folderName == "__ROOT__") root else tree.folder(folderName, reuse = true)
+            tree.relocate(item.file, folder, originalName)
+        }.getOrNull() ?: return false
         relocateTags(item.file, dest)
-        val oldThumb = File(trashDir, item.file.name + ".thumb")
-        if (oldThumb.isFile && reencryptFile(oldThumb, thumbFile(dest))) oldThumb.delete()
+        val oldThumb = File(trashDir, item.file.diskFile.name + ".thumb")
+        transferPreview(oldThumb, item.file.name + ".thumb", thumbFile(dest))
         trashPrefs.edit { remove(item.file.name) }
         return true
     }
 
     fun permanentlyDelete(item: TrashedFile): Boolean {
-        if (!item.file.delete() && item.file.exists()) return false
+        if (!tree.delete(item.file)) return false
         relocateTags(item.file, null)
-        File(trashDir, item.file.name + ".thumb").delete()
+        File(trashDir, item.file.diskFile.name + ".thumb").delete()
         trashPrefs.edit { remove(item.file.name) }
         return true
     }
@@ -568,7 +601,7 @@ class VaultRepository(private val ctx: Context) {
                     val output = ctx.contentResolver.openOutputStream(mediaUri!!, "w")
                         ?: throw IOException("Tidak dapat menulis file tujuan")
                     val copied = output.use { out ->
-                        enc(item.file).openFileInput().use { input -> input.copyTo(out, 64 * 1024) }
+                        mediaInput(item.file).use { input -> input.copyTo(out, 64 * 1024) }
                     }
                     if (copied <= 0L) throw IOException("File kosong atau gagal dibaca")
                     val publish = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
@@ -580,7 +613,7 @@ class VaultRepository(private val ctx: Context) {
                     legacyTarget = unique(legacyDir, item.name)
                     legacyTemp = File(legacyDir, ".${legacyTarget.name}.${System.nanoTime()}.pending")
                     val copied = legacyTemp!!.outputStream().use { out ->
-                        enc(item.file).openFileInput().use { input -> input.copyTo(out, 64 * 1024) }
+                        mediaInput(item.file).use { input -> input.copyTo(out, 64 * 1024) }
                     }
                     if (copied <= 0L || !legacyTemp!!.renameTo(legacyTarget!!))
                         throw IOException("Gagal menyelesaikan file tujuan")
@@ -591,7 +624,7 @@ class VaultRepository(private val ctx: Context) {
                     onProgress(index + 1, files.size, item.name)
                     return@forEachIndexed
                 }
-                if (!item.file.delete()) throw IOException("Sumber tidak dapat dihapus")
+                if (!tree.delete(item.file)) throw IOException("Sumber tidak dapat dihapus")
                 thumbFile(item.file).delete()
                 thumbMem.remove(item.file.absolutePath)
                 val favs = prefs.getStringSet("fav", emptySet())!!.toMutableSet()
@@ -631,7 +664,7 @@ class VaultRepository(private val ctx: Context) {
                     ?: throw IOException("Tidak bisa membuat file tujuan")
                 val output = ctx.contentResolver.openOutputStream(target, "w")
                     ?: throw IOException("Tidak bisa membuka file tujuan")
-                output.use { out -> enc(item.file).openFileInput().use { input -> input.copyTo(out, 64 * 1024) } }
+                output.use { out -> mediaInput(item.file).use { input -> input.copyTo(out, 64 * 1024) } }
                 exported++
             } catch (_: Exception) {
                 failed++
@@ -714,7 +747,7 @@ class VaultRepository(private val ctx: Context) {
         thumbMem.get(key)?.let { return it }
         val tf = thumbFile(f.file)
         val existing = if (tf.isFile) runCatching {
-            decodeThumb(enc(tf).openFileInput().use { it.readBytes() })
+            decodeThumb(previewBytes(tf, f.file.mediaAad + ".jpg"))
         }.getOrNull() else null
         if (existing != null) {
             thumbMem.put(key, existing)
@@ -922,7 +955,7 @@ class VaultRepository(private val ctx: Context) {
             val tf = thumbFile(vf.file)
             if (!tf.isFile) return@forEach
             val dark = !onlyDark || runCatching {
-                decodeThumb(enc(tf).openFileInput().use { it.readBytes() })?.let { b ->
+                decodeThumb(previewBytes(tf, vf.file.mediaAad + ".jpg"))?.let { b ->
                     val (mean, sd) = lumaStats(b)
                     b.recycle()
                     mean < 14f && sd < 10f
@@ -949,7 +982,7 @@ class VaultRepository(private val ctx: Context) {
     }
     fun favorites(): List<VaultFile> {
         val favs = prefs.getStringSet("fav", emptySet())!!
-        return favoriteMedia(root, favs)
+        return favoriteMedia(root, favs, tree::find)
     }
 
     /* ---- backup & restore ---- */
@@ -968,7 +1001,7 @@ class VaultRepository(private val ctx: Context) {
         // Vault media are immutable. Replacing a file changes its inode even if
         // a restore preserves the old timestamp and length. No media decoding needed.
         val marker = if (legacy) metadata else {
-            val inode = android.system.Os.stat(f.absolutePath).st_ino
+            val inode = android.system.Os.stat(f.diskFile.absolutePath).st_ino
             "$metadata\u0000$inode\u0000$favorite\u0000$cover"
         }
         return Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(marker.toByteArray()), Base64.NO_WRAP)
@@ -1040,7 +1073,7 @@ class VaultRepository(private val ctx: Context) {
             data.writeBoolean(favorite)
             data.writeLong(vf.file.lastModified())
             data.writeUTF(cover)
-            enc(vf.file).openFileInput().use { input ->
+            mediaInput(vf.file).use { input ->
                 while (true) {
                     val r = input.read(buf)
                     if (r < 0) break
@@ -1068,7 +1101,7 @@ class VaultRepository(private val ctx: Context) {
         if (data.readUTF() != "DHIKA-BACKUP") throw IOException("Bukan file backup Astra Vault")
         val version = data.readInt(); if (version !in 1..2) throw IOException("Versi backup tidak didukung. Perbarui aplikasi.")
         data.readLong()
-        repeat(data.readInt().coerceIn(0, 100_000)) { safeFolderName(data.readUTF())?.let { File(root, it).mkdirs() } }
+        repeat(data.readInt().coerceIn(0, 100_000)) { safeFolderName(data.readUTF())?.let { tree.folder(it, reuse = true) } }
         val total = data.readInt().coerceAtLeast(0)
         var restored = 0; var skipped = 0
         val newFavs = mutableSetOf<String>()
@@ -1080,7 +1113,7 @@ class VaultRepository(private val ctx: Context) {
             val cover = if (version >= 2) data.readUTF() else ""
             report(i.toFloat() / total.coerceAtLeast(1), "${i + 1} / $total • $name")
             // Nama dari file backup tidak dipercaya: cegah path traversal dan jenis file tak dikenal.
-            val folder: File? = if (folderName.isEmpty()) root else safeFolderName(folderName)?.let { File(root, it) }
+            val folder: File? = if (folderName.isEmpty()) root else safeFolderName(folderName)?.let { tree.folder(it, reuse = true) }
             val validName = name.isNotBlank() && File(name).name == name && VaultFile(File(name)).type != null
             val wanted = folder != null && validName
             val tmp = if (wanted) File(cache, "rst_${System.nanoTime()}.${name.substringAfterLast('.')}") else null
@@ -1096,14 +1129,13 @@ class VaultRepository(private val ctx: Context) {
                     }
                 } finally { sink?.close() }
                 if (tmp != null && folder != null) {
-                    folder.mkdirs()
                     if (hasMatchingCopy(folder, name, tmp, check)) {
                         skipped++
                         continue
                     }
                     val ok = runCatching {
                         val dest = store(tmp, folder, name, cover.ifEmpty { null })
-                        if (modified > 0) dest.setLastModified(modified)
+                        if (modified > 0) dest.diskFile.setLastModified(modified)
                         if (fav) newFavs.add(dest.absolutePath)
                         Unit
                     }.isSuccess
@@ -1119,7 +1151,7 @@ class VaultRepository(private val ctx: Context) {
 
     // Check only the requested name and its numbered copies, within this folder.
     private fun hasMatchingCopy(dir: File, name: String, plain: File, check: () -> Unit): Boolean {
-        val original = File(dir, name)
+        val original = tree.find(File(dir, name)) ?: return false
         if (!original.isFile) return false
         val prefix = original.nameWithoutExtension
         val suffix = "." + original.extension
@@ -1136,14 +1168,14 @@ class VaultRepository(private val ctx: Context) {
         }
         val incoming = digest(plain.inputStream())
         fun same(file: File): Boolean = try {
-            incoming.contentEquals(digest(enc(file).openFileInput()))
+            incoming.contentEquals(digest(mediaInput(file)))
         } catch (e: java.util.concurrent.CancellationException) {
             throw e
         } catch (_: Exception) {
             false
         }
         if (same(original)) return true
-        return dir.listFiles().orEmpty().any { candidate ->
+        return tree.children(dir).any { candidate ->
             val n = candidate.name
             val middle = n.removePrefix(prefix).removeSuffix(suffix)
             n.startsWith(prefix) && n.endsWith(suffix) &&
