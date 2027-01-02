@@ -90,3 +90,30 @@ val prepareLauncher = tasks.register("prepareLauncher") {
 }
 android.sourceSets.getByName("main").res.srcDir(launcherResources)
 tasks.named("preBuild") { dependsOn(prepareLauncher) }
+
+// Keep an offline inventory of the resolved release graph, including transitives.
+// Resolution can include BOMs and code stripped from the final APK by R8.
+val noticeAssets = layout.buildDirectory.dir("generated/astraNotices")
+val prepareNotices = tasks.register("prepareNotices") {
+    val license = rootProject.file("LICENSE")
+    val modules = providers.provider {
+        configurations.getByName("releaseRuntimeClasspath").incoming.resolutionResult.allComponents
+            .mapNotNull { it.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+            .map { it.displayName }.distinct().sorted()
+    }
+    inputs.file(license)
+    inputs.property("modules", modules)
+    outputs.dir(noticeAssets)
+    doLast {
+        val dir = noticeAssets.get().dir("licenses").asFile
+        dir.mkdirs()
+        license.copyTo(dir.resolve("Apache-2.0.txt"), overwrite = true)
+        val graph = modules.get()
+        check(graph.isNotEmpty())
+        dir.resolve("components.txt").writeText(
+            "Android · releaseRuntimeClasspath\n" + graph.joinToString("\n", postfix = "\n")
+        )
+    }
+}
+android.sourceSets.getByName("main").assets.srcDir(noticeAssets)
+tasks.named("preBuild") { dependsOn(prepareNotices) }
