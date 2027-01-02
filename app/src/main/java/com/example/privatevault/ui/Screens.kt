@@ -3,8 +3,8 @@
 package com.example.privatevault.ui
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -65,6 +65,10 @@ import java.util.Date
 import java.util.zip.ZipFile
 
 /* ---------- LOCK ---------- */
+private fun supportsStrongBiometrics(ctx: android.content.Context) =
+    BiometricManager.from(ctx).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+        BiometricManager.BIOMETRIC_SUCCESS
+
 @Composable
 fun LockScreen(pm: PinManager, interactive: Boolean = true, onUnlocked: () -> Unit) {
     val ctx = LocalContext.current
@@ -85,29 +89,72 @@ fun LockScreen(pm: PinManager, interactive: Boolean = true, onUnlocked: () -> Un
     }
     val scope = rememberCoroutineScope()
     val setup = !pm.hasPin
-    val canBio = remember { androidx.biometric.BiometricManager.from(ctx).canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK) == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS }
+    val digits = remember(pm, setup) { pm.pinDigits }
+    val canBio = remember(ctx, interactive) { interactive && !setup && supportsStrongBiometrics(ctx) }
     val showBio = interactive && !setup && pm.biometric && canBio
-    val title = when { !setup -> tr("Masukkan PIN"); first == null -> tr("Buat PIN baru (4 digit)"); else -> tr("Ulangi PIN") }
+    val title = when { !setup -> tr("Masukkan PIN"); first == null -> tr("Buat PIN baru (6 digit)"); else -> tr("Ulangi PIN") }
     val hint = when {
-        !setup -> tr("Buka Astra Vault dengan PIN atau biometrik")
-        first == null -> tr("Pilih PIN 4 digit untuk melindungi file")
+        showBio -> tr("Buka Astra Vault dengan PIN atau biometrik")
+        !setup -> tr("Buka Astra Vault dengan PIN")
+        first == null -> tr("Pilih PIN 6 digit untuk melindungi file")
         else -> tr("Masukkan kembali PIN yang baru dibuat")
     }
 
+    var prompting by remember { mutableStateOf(false) }
     fun bio() {
+        if (!showBio || checking || prompting) return
         val a = ctx as? FragmentActivity ?: return
-        val p = BiometricPrompt(a, ContextCompat.getMainExecutor(a), object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) = onUnlocked()
-        })
-        p.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle(tr("Buka Astra Vault")).setNegativeButtonText(tr("Gunakan PIN")).build())
+        prompting = true
+        scope.launch {
+            fun requirePin() {
+                prompting = false
+                error = tr("Gunakan PIN. Aktifkan ulang biometrik di Pengaturan.")
+            }
+            val challenge = ByteArray(32)
+            val operation = try {
+                withContext(Dispatchers.IO) {
+                    java.security.SecureRandom().nextBytes(challenge)
+                    pm.prepareBiometric()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                requirePin()
+                return@launch
+            }
+            fun active() = scope.isActive && pm.biometric &&
+                a.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+            if (!active()) { prompting = false; return@launch }
+            val callback = object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationError(code: Int, message: CharSequence) { prompting = false }
+
+                override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) {
+                    if (!prompting || !active()) return
+                    prompting = false
+                    if (r.cryptoObject?.mac !== operation) { requirePin(); return }
+                    scope.launch {
+                        val authorized = withContext(Dispatchers.IO) {
+                            runCatching { operation.doFinal(challenge).isNotEmpty() }.getOrDefault(false)
+                        }
+                        if (authorized && active()) onUnlocked() else requirePin()
+                    }
+                }
+            }
+            val prompt = BiometricPrompt(a, ContextCompat.getMainExecutor(a), callback)
+            val info = BiometricPrompt.PromptInfo.Builder()
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                .setTitle(tr("Buka Astra Vault")).setNegativeButtonText(tr("Gunakan PIN")).build()
+            try { prompt.authenticate(info, BiometricPrompt.CryptoObject(operation)) }
+            catch (_: RuntimeException) { requirePin() }
+        }
     }
     LaunchedEffect(showBio) { if (showBio) bio() }
 
     fun press(k: String) {
         if (!interactive || checking) return
         error = ""
-        if (k == "⌫") pin = pin.dropLast(1) else if (pin.length < 4) pin += k
-        if (pin.length == 4) {
+        if (k == "⌫") pin = pin.dropLast(1) else if (pin.length < digits) pin += k
+        if (pin.length == digits) {
             val entered = pin
             when {
                 !setup -> {
@@ -174,7 +221,7 @@ fun LockScreen(pm: PinManager, interactive: Boolean = true, onUnlocked: () -> Un
                         Modifier.offset { androidx.compose.ui.unit.IntOffset(shake.value.toInt(), 0) },
                         horizontalArrangement = Arrangement.spacedBy(17.dp)
                     ) {
-                        repeat(4) { i ->
+                        repeat(digits) { i ->
                             val filled = i < pin.length
                             val dotScale by animateFloatAsState(
                                 targetValue = if (filled) 1.22f else 1f,
@@ -514,10 +561,11 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
     }
     var pendingCrop by remember { mutableStateOf<CardBackground?>(null) }
     var cardAspect by remember { mutableFloatStateOf(1.8f) }
-    val backgroundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        ExternalFlow.active = false
-        if (uri != null) {
+    val documents = checkNotNull(LocalDocuments.current)
+    LaunchedEffect(documents.wallpaper) {
+        documents.wallpaper?.let { uri ->
             pendingCrop = dashboardBackground?.takeIf { it.uri == uri.toString() } ?: CardBackground(uri.toString())
+            documents.wallpaper = null
         }
     }
     pendingCrop?.let { initial ->
@@ -578,7 +626,6 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
     val ctx = LocalContext.current
     val backup = rememberBackupUi(repo, onChanged)
     val exportFiles = rememberExportUi(repo, onChanged)
-    var target by remember { mutableStateOf<File?>(null) }
     val selectedFiles = remember { mutableStateListOf<VaultFile>() }
 
     var tagHome by remember { mutableStateOf(false) }
@@ -592,11 +639,7 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
     var infoFolder by remember { mutableStateOf<File?>(null) }
     var deleteFolder by remember { mutableStateOf<File?>(null) }
     val scope = rememberCoroutineScope()
-    val picker = rememberLauncherForActivityResult(PickDocsForMove()) { uris: List<Uri> ->
-        val f = target ?: repo.folders().firstOrNull() ?: repo.rootFolder()
-        importInto(repo, f, uris)
-    }
-    fun launchPicker(dest: File) { if (Ops.running) { Ops.showProgress(); return }; target = dest; ExternalFlow.active = true; picker.launch(arrayOf("*/*")) }
+    fun launchPicker(dest: File) = documents.importFiles(repo, dest)
     fun addFiles() {
             when (folders.size) {
                 0 -> { android.widget.Toast.makeText(ctx, tr("Buat folder dulu untuk menyimpan file"), android.widget.Toast.LENGTH_SHORT).show(); newDialog = true }
@@ -653,8 +696,9 @@ internal fun HomeScreen(repo: VaultRepository, version: Int, onFolder: (File) ->
             item(key = "cover", contentType = "cover") {
                 VaultDashboardHeader(all.size, folders.size, home != null, onOpenSearch, onFav,
                     dashboardBackground, { cardAspect = it }) {
-                    ExternalFlow.active = true
-                    backgroundPicker.launch(arrayOf("image/*", "video/*"))
+                    documents.choose(ActivityResultContracts.OpenDocument(), arrayOf("image/*", "video/*")) {
+                        documents.wallpaper = it
+                    }
                 }
             }
             item(key = "folders-heading", contentType = "heading") {
@@ -970,17 +1014,15 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
     var actionFolder by remember { mutableStateOf(false) }
     var infoFolder by remember { mutableStateOf(false) }
     var deleteFolder by remember { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(PickDocsForMove()) { uris ->
-        val destination = folder ?: if (rootFiles) repo.rootFolder() else null
-        if (destination != null) importInto(repo, destination, uris)
+    val documents = checkNotNull(LocalDocuments.current)
+    fun pickFiles() {
+        val destination = folder ?: if (rootFiles) repo.rootFolder() else return
+        documents.importFiles(repo, destination)
     }
     LaunchedEffect(requestImport) {
         if (rootFiles && requestImport) {
             onImportHandled()
-            if (Ops.running) Ops.showProgress() else {
-                ExternalFlow.active = true
-                picker.launch(arrayOf("*/*"))
-            }
+            pickFiles()
         }
     }
     val searchGlass = if (folderSearchOpen && !selecting) rememberDockFrost() else null
@@ -1065,7 +1107,7 @@ internal fun FolderScreen(repo: VaultRepository, folder: File?, version: Int, on
                 }
             }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)) },
         floatingActionButton = { if (folder != null || (rootFiles && showBottomNav)) FloatingActionButton(
-            onClick = { if (Ops.running) Ops.showProgress() else { ExternalFlow.active = true; picker.launch(arrayOf("*/*")) } },
+            onClick = { pickFiles() },
             containerColor = Accent, contentColor = Color.White
         ) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1304,10 +1346,11 @@ private fun PendingFiles(repo: VaultRepository, revision: Int) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit, onBack: () -> Unit, onCheckUpdates: () -> Unit, checkingUpdates: Boolean) {
-    var bio by remember { mutableStateOf(pm.biometric) }
+    val ctx = LocalContext.current
+    val canBio = remember(pm) { supportsStrongBiometrics(ctx) }
+    var bio by remember { mutableStateOf(pm.biometric && canBio) }
     var auto by remember { mutableStateOf(pm.autoLockMs) }
     var pinDlg by remember { mutableStateOf(false) }
-    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
 
     val backup = rememberBackupUi(repo, onChanged)
@@ -1330,7 +1373,10 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
             SettingCard(tr("Ubah PIN"), Icons.Default.Lock,
                 action = { pinDlg = true })
             SettingCard(tr("Aktifkan Biometrik"), Icons.Default.Fingerprint,
-                action = { bio = !bio; pm.biometric = bio }, trailing = { Switch(bio, { bio = it; pm.biometric = it }) })
+                action = {
+                    if (canBio) { bio = !bio; pm.biometric = bio }
+                    else android.widget.Toast.makeText(ctx, tr("Biometrik kuat tidak tersedia"), android.widget.Toast.LENGTH_SHORT).show()
+                }, trailing = { Switch(bio, { bio = it; pm.biometric = it }, enabled = canBio) })
             SettingCard(tr("Kunci Otomatis"), Icons.Default.Timer,
                 trailing = {}) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1364,19 +1410,35 @@ fun SettingsScreen(pm: PinManager, repo: VaultRepository, onChanged: () -> Unit,
         }
     }
     if (pinDlg) {
-        var old by remember { mutableStateOf("") }; var new by remember { mutableStateOf("") }
+        var old by remember { mutableStateOf("") }
+        var new by remember { mutableStateOf("") }
+        var repeatPin by remember { mutableStateOf("") }
+        var saving by remember { mutableStateOf(false) }
+        val currentDigits = remember(pm) { pm.pinDigits }
         val kb = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword)
         val hide = androidx.compose.ui.text.input.PasswordVisualTransformation()
-        VaultDialog({ pinDlg = false }, title = { Text(tr("Ubah PIN")) },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(old, { if (it.length <= 4) old = it }, label = { Text(tr("PIN lama")) }, singleLine = true, keyboardOptions = kb, visualTransformation = hide)
-                OutlinedTextField(new, { if (it.length <= 4) new = it }, label = { Text(tr("PIN baru (4 digit)")) }, singleLine = true, keyboardOptions = kb, visualTransformation = hide) } },
-            confirmButton = { ConfirmButton(tr("Simpan")) {
-                val ok = pm.changePin(old, new)
-                android.widget.Toast.makeText(ctx, if (ok) tr("PIN diubah") else tr("PIN lama salah / PIN baru tidak valid"), android.widget.Toast.LENGTH_SHORT).show()
-                if (ok) pinDlg = false
+        VaultDialog({ if (!saving) pinDlg = false }, secure = true, title = { Text(tr("Ubah PIN")) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(old, { if (PinPolicy.acceptsInput(it, currentDigits)) old = it },
+                    enabled = !saving, label = { Text(tr("PIN lama")) }, singleLine = true, keyboardOptions = kb, visualTransformation = hide)
+                OutlinedTextField(new, { if (PinPolicy.acceptsInput(it, PinPolicy.NEW_DIGITS)) new = it },
+                    enabled = !saving, label = { Text(tr("PIN baru (6 digit)")) }, singleLine = true, keyboardOptions = kb, visualTransformation = hide)
+                OutlinedTextField(repeatPin, { if (PinPolicy.acceptsInput(it, PinPolicy.NEW_DIGITS)) repeatPin = it },
+                    enabled = !saving, label = { Text(tr("Ulangi PIN")) }, singleLine = true, keyboardOptions = kb, visualTransformation = hide)
+                if (PinPolicy.validNew(repeatPin) && new != repeatPin) Text(tr("PIN tidak sama"), color = MaterialTheme.colorScheme.error)
             } },
-            dismissButton = { CancelButton(tr("Batal")) { pinDlg = false } })
+            confirmButton = { ConfirmButton(tr(if (saving) "Memeriksa PIN…" else "Simpan"),
+                enabled = !saving && old.length == currentDigits && PinPolicy.validNew(new) && new == repeatPin) {
+                saving = true
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) { pm.changePin(old, new) }
+                    saving = false
+                    old = ""
+                    android.widget.Toast.makeText(ctx, if (ok) tr("PIN diubah") else tr("PIN lama salah / PIN baru tidak valid"), android.widget.Toast.LENGTH_SHORT).show()
+                    if (ok) pinDlg = false
+                }
+            } },
+            dismissButton = { CancelButton(tr("Batal")) { if (!saving) pinDlg = false } })
     }
 }
 
