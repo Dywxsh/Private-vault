@@ -222,9 +222,13 @@ internal fun VaultDialog(
     dismissButton: (@Composable () -> Unit)? = null,
     icon: (@Composable () -> Unit)? = null,
     title: (@Composable () -> Unit)? = null,
+    secure: Boolean = false,
     text: (@Composable () -> Unit)? = null
 ) {
+    val policy = if (secure) androidx.compose.ui.window.SecureFlagPolicy.SecureOn
+        else androidx.compose.ui.window.SecureFlagPolicy.Inherit
     AlertDialog(onDismissRequest = onDismissRequest, confirmButton = { FrostWindow(); confirmButton() }, dismissButton = dismissButton,
+        properties = androidx.compose.ui.window.DialogProperties(securePolicy = policy),
         title = title, text = text, icon = icon, shape = RoundedCornerShape(28.dp), containerColor = Color.Transparent,
         modifier = Modifier.background(glassBrush, RoundedCornerShape(28.dp)).snowTrim().border(1.dp, Line, RoundedCornerShape(28.dp)), tonalElevation = 0.dp)
 }
