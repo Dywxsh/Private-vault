@@ -2,6 +2,8 @@ package com.example.privatevault.ui
 
 import android.app.Activity
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -25,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.privatevault.data.BackupPasswordPolicy
 import com.example.privatevault.data.VaultRepository
 import com.example.privatevault.data.VaultFile
 import kotlinx.coroutines.CancellationException
@@ -277,19 +280,20 @@ internal fun PasswordDialog(title: String, message: String, confirm: Boolean, do
         }
     }
     val kb = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password)
-    VaultDialog(onDismissRequest = { done(null) }, title = { Text(tr(title)) },
+    VaultDialog(onDismissRequest = { done(null) }, secure = true, title = { Text(tr(title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(message, color = Muted, fontSize = 13.sp)
+                if (confirm) Text(tr("Password minimal 12 karakter"), color = Muted, fontSize = 12.sp)
                 OutlinedTextField(pw, { pw = it; error = null }, label = { Text(tr("Password backup")) }, singleLine = true, visualTransformation = hide, trailingIcon = eye, keyboardOptions = kb)
                 if (confirm) OutlinedTextField(pw2, { pw2 = it; error = null }, label = { Text(tr("Ulangi password")) }, singleLine = true, visualTransformation = hide, trailingIcon = eye, keyboardOptions = kb)
                 error?.let { Text(it, color = androidx.compose.ui.graphics.Color(0xFFFF6B73), fontSize = 12.sp) }
             }
         },
         confirmButton = {
-            ConfirmButton(if (confirm) tr("Lanjut") else "Pulihkan") {
+            ConfirmButton(if (confirm) tr("Lanjut") else tr("Pulihkan")) {
                 when {
-                    confirm && pw.length < 6 -> error = tr("Password minimal 6 karakter")
+                    confirm && !BackupPasswordPolicy.acceptsNew(pw) -> error = tr("Password minimal 12 karakter")
                     confirm && pw != pw2 -> error = tr("Kedua password tidak sama")
                     pw.isEmpty() -> error = tr("Masukkan password")
                     else -> done(pw)
@@ -307,7 +311,7 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
     val app = LocalContext.current.applicationContext
     var backupDlg by remember { mutableStateOf(false) }
     var restoreUri by remember { mutableStateOf<Uri?>(null) }
-    var pendingPw by remember { mutableStateOf<String?>(null) }
+    val documents = checkNotNull(LocalDocuments.current)
     val onChangedNow by rememberUpdatedState(onChanged)
 
     var folders by remember { mutableStateOf<Set<java.io.File>?>(null) }
@@ -343,14 +347,9 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
         }
     }
 
-    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val pw = pendingPw; pendingPw = null
-        if (uri != null && pw != null) runBackup(uri, pw)
-    }
-    val scope = rememberCoroutineScope()
-    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        ExternalFlow.active = false
-        if (uri != null) scope.launch {
+    LaunchedEffect(documents.restore) {
+        val uri = documents.restore
+        if (uri != null) {
             val problem = withContext(Dispatchers.IO) {
                 try {
                     val name = app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
@@ -366,6 +365,7 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
                     }
                 } catch (_: Exception) { tr("Backup tidak lengkap atau tidak dapat dibaca.") }
             }
+            documents.restore = null
             if (problem == null) restoreUri = uri
             else android.widget.Toast.makeText(app, problem, android.widget.Toast.LENGTH_LONG).show()
         }
@@ -376,9 +376,10 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
         else tr("Pilih lokasi terpisah dari backup utama agar tidak tertimpa. Password diperlukan saat memulihkan."), true) { pw ->
         backupDlg = false
         if (pw != null) {
-            pendingPw = pw
-            ExternalFlow.active = true
-            folderPicker.launch("AstraVault-${if (folders == null) "full" else "folders"}-${System.currentTimeMillis()}.dhikabak")
+            val name = "AstraVault-${if (folders == null) "full" else "folders"}-${System.currentTimeMillis()}.dhikabak"
+            documents.choose(ActivityResultContracts.CreateDocument("application/octet-stream"), name) { uri ->
+                if (uri != null) runBackup(uri, pw)
+            }
         }
     }
     restoreUri?.let { uri ->
@@ -391,7 +392,7 @@ fun rememberBackupUi(repo: VaultRepository, onChanged: () -> Unit): BackupUi {
         BackupUi(
             startBackup = { if (!Ops.running) { folders = null; backupDlg = true } },
             startFolders = { if (!Ops.running && it.isNotEmpty()) { folders = it; backupDlg = true } },
-            startRestore = { if (!Ops.running) { ExternalFlow.active = true; open.launch(arrayOf("*/*")) } })
+            startRestore = { if (!Ops.running) { documents.choose(ActivityResultContracts.OpenDocument(), arrayOf("*/*")) { documents.restore = it } } })
     }
 }
 
@@ -446,7 +447,6 @@ fun rememberOriginalsRemover(): (List<Uri>) -> Unit {
             if (android.os.Build.VERSION.SDK_INT < 30 || media.isEmpty()) manual() else {
                 val started = runCatching {
                     val sender = MediaStore.createDeleteRequest(ctx.contentResolver, media).intentSender
-                    ExternalFlow.active = true
                     launcher.launch(IntentSenderRequest.Builder(sender).build())
                 }.isSuccess
                 if (!started) manual()
