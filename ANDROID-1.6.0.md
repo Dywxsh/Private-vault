@@ -1,0 +1,51 @@
+# Astra Vault Android 1.6.0 · Keamanan dan privasi
+
+Basis pengembangan adalah commit `0906d7d` dari v1.5.3 (25). Versi yang disiapkan adalah 1.6.0 (26). Belum siap untuk tag atau distribusi umum.
+
+## Tahap 1 · Akses dan cache pembaca
+
+- [x] Pertahankan ID `com.dhika.app`, konfigurasi tanda tangan, lokasi brankas dan format cadangan.
+- [x] PIN baru terdiri dari enam digit dengan konfirmasi. PIN lama tetap empat digit sampai pemilik mengubahnya. Verifikasi PIN lama saat mengganti PIN berjalan di luar thread UI.
+- [x] Biometrik bersifat opsional pada instalasi baru. Gunakan kelas kuat untuk pengecekan perangkat dan permintaan autentikasi. Pilihan lama dipertahankan pada perangkat yang mendukung. Pengguna yang selama ini hanya memakai pengenal wajah kelas lemah perlu memastikan PIN lama masih diketahui sebelum memperbarui.
+- [x] Lindungi dialog PIN dan kata sandi dengan flag layar aman, termasuk ketika perekaman layar diizinkan di bagian lain brankas.
+- [x] Cadangan dan paket Quick Share baru memerlukan kata sandi minimal 12 karakter. Pemulihan format lama tidak menggunakan batas baru.
+- [x] Pisahkan cache pembaca proses sebelumnya saat proses dimulai. Hapus di latar belakang dan coba lagi setelah gangguan. Biarkan cache pembaca aktif, direktori pembaruan dan paket berbagi tetap terpisah. Ini pembersihan biasa, tanpa jaminan penghapusan fisik media penyimpanan.
+
+## Tahap 2 · Sesi dan penyimpanan privat
+
+- [x] Kunci otomatis memakai waktu monoton yang terus menghitung selama perangkat tidur. Batas waktu berlaku selama pemilih dokumen eksternal terbuka. Saat terkunci, tutup tampilan brankas dan kosongkan pencarian serta daftar salin.
+- [x] Tunda hasil pilihan dokumen sampai brankas terbuka dan aplikasi aktif. Serahkan hasil satu kali. Permintaan impor, pemulihan, latar kartu, backup dan penyimpanan halaman komik dipertahankan di memori selama aktivitas masih ada. Jika proses mati, pengguna perlu mengulangi pilihan. Cadangan yang belum mulai ditulis dapat meninggalkan dokumen kosong di penyedia eksternal.
+- [x] Pisahkan ruang kerja transfer dari cache tampilan. Gunakan nama sementara tanpa nama asli media. Pertahankan sumber komik selama pemilihan tujuan dan ekspor. Lepaskan sumber saat batal, aktivitas berakhir atau ekspor selesai.
+- [x] Migrasikan preferensi favorit, sampul, urutan, riwayat cadangan dan asal file Sampah ke dua penyimpanan terenkripsi. Periksa isi hasil penyalinan sebelum menandai migrasi selesai. Jika migrasi gagal, tahan tampilan brankas dan tawarkan percobaan ulang. Jangan menginisialisasi indeks kosong sebagai pengganti data yang gagal dibaca.
+- [x] Gunakan operasi Android Keystore per autentikasi biometrik dengan kunci sesi tersendiri. Bila kunci tidak berlaku, gunakan PIN lalu nonaktifkan dan aktifkan ulang biometrik. Kunci file lama tidak diganti.
+
+### Batas perlindungan dan migrasi berikutnya
+
+Nama fisik media dan folder masih berada di direktori privat aplikasi. Enkripsi preferensi melindungi salinan nama dan jalur dalam indeks tersebut. Pembaca lama juga memakai nama fisik sebagai data autentikasi file. Mengganti nama di disk secara langsung dapat membuat isi gagal dibaca.
+
+- [ ] Siapkan pemetaan ID penyimpanan acak ke nama logis, folder asal, jenis dan keterangan versi di indeks terenkripsi. Pertahankan kemampuan membaca dua tata letak sekaligus untuk pemulihan.
+- [ ] Migrasikan satu berkas per transaksi. Pastikan ruang tersedia, tulis salinan terenkripsi baru, baca ulang, bandingkan isi, kemudian alihkan indeks termasuk sampul, tag, favorit, Sampah dan riwayat cadangan. Uji interupsi di setiap langkah dan pertahankan sumber sampai verifikasi berhasil.
+- [ ] Jangan mewajibkan biometrik pada kunci utama media sebelum jalur pemulihan dengan PIN dan cadangan tervalidasi. Uji perubahan sensor, kunci layar, pemulihan pada ponsel lain, dan penghentian transfer.
+- [ ] Uji mode kunci langsung, satu menit dan lima menit dengan pemilih dokumen lokal dan Drive. Periksa juga layar terkunci, pembatalan, penghentian proses, ruang habis dan impor serentak. Uji pemulihan cadangan sebelum rilis ke pengguna.
+
+## Tahap 3 · Situs dan izin
+
+- [ ] Jadwalkan pembersihan laporan crash meski tidak ada kiriman baru. Uji dengan data sintetis, batasi akses dan periksa log serta retensi.
+- [ ] Selaraskan privasi, ketentuan, tautan unduhan cadangan dan daftar lisensi dengan versi yang akan dirilis. Sertakan pemberitahuan libarchive dan periksa hak atas aset.
+- [ ] Verifikasi jalur laporan privat. Tinjau nama dan logo sebelum promosi. Jangan mengubah nama atau titik akses APK lama tanpa keputusan pemilik.
+
+## Pemeriksaan sebelum rilis
+
+Gunakan data contoh serta perangkat uji. Jangan menghapus instalasi yang berisi satu-satunya salinan data. APK debug memakai kunci berbeda dari rilis. Untuk simulasi pembaruan, buat dua APK uji dengan identitas dan kunci uji yang sama di perangkat terpisah.
+
+| Skenario | Hasil yang diharapkan |
+|---|---|
+| Instalasi baru di Android 8, 14 dan 15 | Konfirmasi PIN enam digit, pengulangan salah ditolak, biometrik nonaktif secara bawaan. |
+| Perbarui dari 1.5.3 dengan PIN berawalan nol | Buka dengan empat digit, lihat file contoh, ganti PIN, mulai ulang, masuk dengan enam digit. PIN lama ditolak. |
+| Biometrik kuat, lemah, tidak tersedia dan dibatalkan | Hanya metode kuat ditawarkan. PIN selalu dapat dipakai. Coba juga lima PIN salah dan tunggu jeda. |
+| Tangkapan layar diizinkan | Rekaman tidak memperlihatkan dialog ubah PIN, buat cadangan, pulihkan maupun paket Quick Share. |
+| Cadangan penuh dan per folder | Pulihkan cadangan asli 1.5.3 dengan sandi lama. Bandingkan isi file, nama, folder, tag dan favorit. Uji juga sandi salah serta paket baru. |
+| Dua pembaca dan penghentian paksa | Buka komik internal dan pratinjau eksternal. Hentikan proses, buka kembali melalui pratinjau dahulu. Pastikan cache lama dibuang dan halaman baru tetap terbaca. |
+| Distribusi | Jalankan unit test dan build bersih, validasi PR dan commit di main. Verifikasi APK bertanda tangan, sertifikat dan checksum sebelum publikasi. |
+
+Perintah lokal dengan Gradle 8.9 dan SDK 35 adalah `gradle :app:testDebugUnitTest :app:assembleDebug`. Unit test tidak menggantikan pemeriksaan perangkat di atas.
