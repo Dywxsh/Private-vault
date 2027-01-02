@@ -19,12 +19,20 @@ Basis pengembangan adalah commit `0906d7d` dari v1.5.3 (25). Versi yang disiapka
 - [x] Migrasikan preferensi favorit, sampul, urutan, riwayat cadangan dan asal file Sampah ke dua penyimpanan terenkripsi. Periksa isi hasil penyalinan sebelum menandai migrasi selesai. Jika migrasi gagal, tahan tampilan brankas dan tawarkan percobaan ulang. Jangan menginisialisasi indeks kosong sebagai pengganti data yang gagal dibaca.
 - [x] Gunakan operasi Android Keystore per autentikasi biometrik dengan kunci sesi tersendiri. Bila kunci tidak berlaku, gunakan PIN lalu nonaktifkan dan aktifkan ulang biometrik. Kunci file lama tidak diganti.
 
-### Batas perlindungan dan migrasi berikutnya
+### Nama privat dan pemulihan
 
-Nama fisik media dan folder masih berada di direktori privat aplikasi. Enkripsi preferensi melindungi salinan nama dan jalur dalam indeks tersebut. Pembaca lama juga memakai nama fisik sebagai data autentikasi file. Mengganti nama di disk secara langsung dapat membuat isi gagal dibaca.
+- [x] Simpan nama logis, jenis entri dan nama saat enkripsi dalam rekaman berversi. Tink AES-GCM mengikat rekaman ke ID induk dan ID objek. SQLite menyimpan ID acak dan muatan terenkripsi. Kunci indeks terpisah dari kunci media dan dilindungi Android Keystore.
+- [x] Setelah pengguna membuka brankas, siapkan indeks di luar thread UI. Untuk setiap direktori, tulis dan baca kembali rekaman di dalam transaksi. Setelah commit, ganti nama setiap entri secara atomik di direktori yang sama. Jika proses berhenti, pembukaan berikutnya mengenali campuran nama lama dan ID baru. Bila indeks hilang atau gagal diverifikasi, hentikan pemuatan dan tampilkan pilihan untuk mencoba lagi.
+- [x] Pertahankan byte terenkripsi, inode dan waktu modifikasi. Pembaca biasa dan pembaca acak menggunakan nama pada saat enkripsi sebagai data autentikasi. Nama tampilan tetap dipakai untuk favorit, tag, sampul, posisi folder dan pembanding backup. Thumbnail lama dipindah terpisah dan dapat dibaca dengan nama autentikasi semula.
+- [x] Tulis impor ke direktori persiapan dengan ID akhir. Simpan indeks sebelum menerbitkan item. Saat memindahkan ke Sampah dan memulihkan, siapkan rekaman tujuan sebelum memindahkan file. Konflik nama hanya mengubah nama tampilan.
+- [x] Uji gangguan sebelum dan sesudah penggantian nama, kegagalan penyimpanan, indeks hilang, autentikasi rekaman, tabrakan nama, akses acak dan pembacaan berurutan dengan data sintetis.
 
-- [ ] Siapkan pemetaan ID penyimpanan acak ke nama logis, folder asal, jenis dan keterangan versi di indeks terenkripsi. Pertahankan kemampuan membaca dua tata letak sekaligus untuk pemulihan.
-- [ ] Migrasikan satu berkas per transaksi. Pastikan ruang tersedia, tulis salinan terenkripsi baru, baca ulang, bandingkan isi, kemudian alihkan indeks termasuk sampul, tag, favorit, Sampah dan riwayat cadangan. Uji interupsi di setiap langkah dan pertahankan sumber sampai verifikasi berhasil.
+**Sebelum memasang versi uji** buat backup penuh dari versi lama dan uji pemulihannya di perangkat terpisah. Setelah migrasi, aplikasi 1.5.3 tidak mengenali tata letak privat baru. Jangan turun versi di atas data ini. Format arsip cadangan tetap sama. Sampah tidak termasuk dalam cadangan penuh. Pulihkan dahulu item yang perlu disimpan.
+
+Penggantian nama tidak menyalin atau mendekripsi seluruh media. Masih dibutuhkan ruang untuk indeks, jurnal SQLite dan operasi direktori. Ukuran, jumlah, susunan fisik dan waktu perubahan file masih dapat diamati oleh pihak yang dapat mengakses penyimpanan privat. Perubahan ini tidak menjamin penghapusan nama lama dari blok penyimpanan yang telah dilepas. Nama hasil ekspor tetap mengikuti pilihan pengguna.
+
+### Pemeriksaan perangkat yang masih diperlukan
+
 - [ ] Jangan mewajibkan biometrik pada kunci utama media sebelum jalur pemulihan dengan PIN dan cadangan tervalidasi. Uji perubahan sensor, kunci layar, pemulihan pada ponsel lain, dan penghentian transfer.
 - [ ] Uji mode kunci langsung, satu menit dan lima menit dengan pemilih dokumen lokal dan Drive. Periksa juga layar terkunci, pembatalan, penghentian proses, ruang habis dan impor serentak. Uji pemulihan cadangan sebelum rilis ke pengguna.
 
@@ -46,6 +54,8 @@ Gunakan data contoh serta perangkat uji. Jangan menghapus instalasi yang berisi 
 | Tangkapan layar diizinkan | Rekaman tidak memperlihatkan dialog ubah PIN, buat cadangan, pulihkan maupun paket Quick Share. |
 | Cadangan penuh dan per folder | Pulihkan cadangan asli 1.5.3 dengan sandi lama. Bandingkan isi file, nama, folder, tag dan favorit. Uji juga sandi salah serta paket baru. |
 | Dua pembaca dan penghentian paksa | Buka komik internal dan pratinjau eksternal. Hentikan proses, buka kembali melalui pratinjau dahulu. Pastikan cache lama dibuang dan halaman baru tetap terbaca. |
+| Migrasi nama dengan contoh data 1.5.3 | Sertakan dua nama identik di folder berbeda, sampul pilihan, tag, favorit, Sampah dan satu video besar. Bandingkan isi hasil ekspor, pemutaran, daftar dan status backup sebelum serta sesudah migrasi. |
+| Interupsi di perangkat | Hentikan proses di tengah migrasi pada perangkat uji. Pastikan pembukaan ulang melanjutkan migrasi, jumlah file tetap sama, dan item dapat dibuka. Ulangi dengan ruang hampir habis. |
 | Distribusi | Jalankan unit test dan build bersih, validasi PR dan commit di main. Verifikasi APK bertanda tangan, sertifikat dan checksum sebelum publikasi. |
 
 Perintah lokal dengan Gradle 8.9 dan SDK 35 adalah `gradle :app:testDebugUnitTest :app:assembleDebug`. Unit test tidak menggantikan pemeriksaan perangkat di atas.
