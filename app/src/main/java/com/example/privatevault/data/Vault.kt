@@ -60,10 +60,16 @@ internal fun favoriteMedia(root: File, paths: Set<String>): List<VaultFile> {
  */
 class VaultRepository(private val ctx: Context) {
     private val root = File(ctx.filesDir, "vault").apply { mkdirs(); File(this, ".nomedia").createNewFile() }
-    private val cache = File(ctx.cacheDir, "view").apply { mkdirs() }
+    private val cache = File(ctx.cacheDir, "vault-work").apply { mkdirs() }
+    private val viewer = File(ctx.cacheDir, "view").apply { mkdirs() }
     private val trashDir = File(root, ".trash").apply { mkdirs() }
-    private val trashPrefs = ctx.getSharedPreferences("vault_trash", Context.MODE_PRIVATE)
-    private val prefs = ctx.getSharedPreferences("vault_meta", Context.MODE_PRIVATE)
+    private val trashPrefs by lazy { PrivateMetadata.open(ctx, "vault_trash", master) }
+    private val prefs by lazy { PrivateMetadata.open(ctx, "vault_meta", master) }
+
+    internal fun prepareMetadata() {
+        prefs
+        trashPrefs
+    }
     private val master by lazy { MasterKey.Builder(ctx).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build() }
     private val labels by lazy {
         EncryptedSharedPreferences.create(ctx, "vault_labels", master,
@@ -397,7 +403,7 @@ class VaultRepository(private val ctx: Context) {
     }
     fun move(f: VaultFile, to: File): Boolean {
         if (!to.isDirectory || to == f.file.parentFile) return false
-        val plain = runCatching { open(f) }.getOrNull() ?: return false
+        val plain = runCatching { decryptTemporary(f, cache) }.getOrNull() ?: return false
         return try {
             val dest = runCatching { store(plain, to, f.name, coverOf(f)) }.getOrNull() ?: return false
             if (!f.file.delete()) { dest.delete(); return false }
@@ -413,7 +419,7 @@ class VaultRepository(private val ctx: Context) {
     }
     fun copy(f: VaultFile, destination: File = f.file.parentFile!!): Boolean {
         if (!destination.isDirectory || !destination.canonicalPath.startsWith(root.canonicalPath)) return false
-        val plain = runCatching { open(f) }.getOrNull() ?: return false
+        val plain = runCatching { decryptTemporary(f, cache) }.getOrNull() ?: return false
         return try { runCatching { store(plain, destination, f.name, coverOf(f)) }.isSuccess }
         finally { plain.delete() }
     }
@@ -458,7 +464,7 @@ class VaultRepository(private val ctx: Context) {
         }.getOrNull()
         if (fromSavedThumb != null) return fromSavedThumb
         // Fallback untuk item lama atau thumbnail yang gagal dipindahkan: buat ulang dari file terenkripsi.
-        val temp = File(cache, "trash_thumb_${System.nanoTime()}_${item.originalName}")
+        val temp = File(cache, "trash-${System.nanoTime()}.${File(item.originalName).extension}")
         return try {
             decryptTo(item.file, temp)
             makeThumb(temp)
@@ -586,8 +592,6 @@ class VaultRepository(private val ctx: Context) {
                     return@forEachIndexed
                 }
                 if (!item.file.delete()) throw IOException("Sumber tidak dapat dihapus")
-                // Hapus juga salinan dekripsi sementara yang mungkin tersisa setelah file pernah dibuka.
-                cache.listFiles()?.filter { it.isFile && it.name.endsWith("_${item.name}") }?.forEach { it.delete() }
                 thumbFile(item.file).delete()
                 thumbMem.remove(item.file.absolutePath)
                 val favs = prefs.getStringSet("fav", emptySet())!!.toMutableSet()
@@ -638,22 +642,29 @@ class VaultRepository(private val ctx: Context) {
     }
 
     /** Dekripsi sementara untuk dilihat/diputar. Hapus file hasilnya setelah selesai. */
-    fun open(f: VaultFile): File {
-        val out = File(cache, "${System.nanoTime()}_${f.name}"); decryptTo(f.file, out); return out
-    }
-    fun clearCache(keepTransfers: Boolean = false) {
-        cache.listFiles()?.forEach { file ->
-            // Imports and restores remove their own staging files in finally.
-            val staging = file.name.startsWith("imp_") || file.name.startsWith("rst_")
-            if (!keepTransfers || !staging) file.delete()
+    fun open(f: VaultFile): File = decryptTemporary(f, viewer)
+
+    private fun decryptTemporary(f: VaultFile, dir: File): File {
+        val out = File.createTempFile("media-", ".${f.file.extension}", dir)
+        try {
+            decryptTo(f.file, out)
+            return out
+        } catch (error: Throwable) {
+            out.delete()
+            throw error
         }
+    }
+
+    fun clearCache() {
+        // Transfers own their workspace until finally, independently of the UI.
+        viewer.listFiles()?.forEach { it.delete() }
         thumbMem.evictAll()
     }
 
     /** Mengganti thumbnail CBZ dengan halaman yang dipilih pengguna dari dalam arsip. */
     fun setComicCover(f: VaultFile, entryName: String): Boolean {
         if (f.type != MediaType.COMIC || entryName.contains("..") || entryName.startsWith("/")) return false
-        val plain = runCatching { open(f) }.getOrNull() ?: return false
+        val plain = runCatching { decryptTemporary(f, cache) }.getOrNull() ?: return false
         var converted: File? = null
         val thumb = try {
             if (plain.extension.equals("cbr", true)) converted = convertCbr(plain, cache)
@@ -713,7 +724,7 @@ class VaultRepository(private val ctx: Context) {
         // Thumbnail lama yang hilang/rusak dibuat ulang dari file terenkripsi.
         // Ini juga memperbaiki CBZ/video yang sebelumnya hanya menampilkan ikon.
         if (noneMarker(f.file).isFile) return null
-        val plain = File(cache, "thumb_src_${System.nanoTime()}_${f.name}")
+        val plain = File(cache, "thumb-${System.nanoTime()}.${f.file.extension}")
         var bitmap: Bitmap? = null
         try {
             decryptTo(f.file, plain)
@@ -975,7 +986,10 @@ class VaultRepository(private val ctx: Context) {
         val files = items ?: (if (selected == null) rootFiles() else emptyList()) + dirs.flatMap { files(it) }
         require(files.all { (it.file.parentFile == root || it.file.parentFile in dirs) && it.file.isFile })
         val full = selected == null && items == null
-        return BackupPlan(dirs, files, if (full) files.mapTo(mutableSetOf()) { stamp(it) } else emptySet(), full)
+        val favorites = if (full) prefs.getStringSet("fav", emptySet()).orEmpty() else emptySet()
+        return BackupPlan(dirs, files, if (full) files.mapTo(mutableSetOf()) {
+            stamp(it, favorite = it.file.absolutePath in favorites)
+        } else emptySet(), full)
     }
 
     fun recordBackup(plan: BackupPlan) {
@@ -991,9 +1005,10 @@ class VaultRepository(private val ctx: Context) {
     fun backupStatus(): BackupStatus {
         val previous = prefs.getStringSet("full_backup_stamps", null)
         val completedAt = prefs.getLong("full_backup_completed_at", 0L)
+        val favorites = prefs.getStringSet("fav", emptySet()).orEmpty()
         val pending = allFiles().filter { file ->
             previous == null || runCatching {
-                stamp(file, legacy = completedAt == 0L) !in previous
+                stamp(file, legacy = completedAt == 0L, favorite = file.file.absolutePath in favorites) !in previous
             }.getOrDefault(true)
         }
         return BackupStatus(pending, previous != null, completedAt)
@@ -1001,6 +1016,7 @@ class VaultRepository(private val ctx: Context) {
 
     fun backupTo(out: OutputStream, password: CharArray, report: (Float, String) -> Unit,
         plan: BackupPlan, check: () -> Unit): Int {
+        require(BackupPasswordPolicy.acceptsNew(java.nio.CharBuffer.wrap(password)))
         val folderList = plan.dirs
         val all = plan.entries
         val totalBytes = all.sumOf { it.file.length() }.coerceAtLeast(1L)
@@ -1156,25 +1172,46 @@ class PinManager(ctx: Context) {
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
 
     val hasPin get() = prefs.contains("hash")
+    val pinDigits get() = PinPolicy.digits(hasPin,
+        if (prefs.contains("pin_digits")) prefs.getInt("pin_digits", PinPolicy.NEW_DIGITS) else null)
     /** Sisa waktu (ms) PIN masih dikunci akibat terlalu banyak percobaan salah. */
     fun lockRemainingMs(): Long = (prefs.getLong("pin_lock_until", 0L) - System.currentTimeMillis()).coerceAtLeast(0L)
     var biometric: Boolean
-        get() = prefs.getBoolean("bio", true)
-        set(v) = prefs.edit { putBoolean("bio", v) }
+        get() = prefs.getBoolean("bio", hasPin)
+        set(v) = prefs.edit {
+            putBoolean("bio", v)
+            if (!v) remove("session_key")
+        }
+
+    @Synchronized internal fun prepareBiometric(): javax.crypto.Mac {
+        check(biometric)
+        val enrolled = prefs.getBoolean("session_key", false)
+        val operation = BiometricSession.prepare(enrolled)
+        if (!enrolled) prefs.edit { putBoolean("session_key", true) }
+        return operation
+    }
     /** Jeda sebelum terkunci setelah aplikasi ke background (ms). 0 = langsung. */
     var autoLockMs: Long
         get() = prefs.getLong("autolock", 60_000L)
         set(v) = prefs.edit { putLong("autolock", v) }
 
-    fun set(pin: String) {
+    @Synchronized fun set(pin: String) {
+        require(PinPolicy.validNew(pin))
+        val keepBiometric = hasPin && biometric
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        prefs.edit { putString("salt", Base64.encodeToString(salt, 0)); putString("hash", hash(pin, salt)) }
+        val encoded = hash(pin, salt)
+        prefs.edit {
+            putString("salt", Base64.encodeToString(salt, 0))
+            putString("hash", encoded)
+            putInt("pin_digits", pin.length)
+            putBoolean("bio", keepBiometric)
+        }
     }
-    fun changePin(old: String, new: String): Boolean {
-        if (new.length != 4 || !new.all { it.isDigit() } || !verify(old)) return false
+    @Synchronized fun changePin(old: String, new: String): Boolean {
+        if (!PinPolicy.validNew(new) || !verify(old)) return false
         set(new); return true
     }
-    fun verify(pin: String): Boolean {
+    @Synchronized fun verify(pin: String): Boolean {
         val now = System.currentTimeMillis()
         if (now < prefs.getLong("pin_lock_until", 0L)) return false
         val salt = Base64.decode(prefs.getString("salt", "") ?: return false, 0)
