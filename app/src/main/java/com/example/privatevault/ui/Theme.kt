@@ -32,9 +32,6 @@ val Line get() = tone(0xFF96B6CA, 0xFF496272)
 val Accent get() = tone(0xFF006A96, 0xFF83D4FC)
 val Muted get() = tone(0xFF455F70, 0xFFB6CADA)
 
-/** Tandai bahwa aplikasi sengaja keluar sebentar (mis. membuka pemilih file) agar tidak ikut terkunci saat kembali. */
-object ExternalFlow { @Volatile var active = false }
-
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 fun VaultTheme(content: @Composable () -> Unit) = MaterialTheme(
@@ -141,6 +138,8 @@ internal fun LanguagePicker(onCancel: (() -> Unit)? = null, done: () -> Unit) {
 }
 
 private fun additionalTranslations() = mapOf(
+    "Tidak bisa membuka pemilih file" to listOf("Cannot open file picker", "No se puede abrir el selector de archivos", "Dateiauswahl nicht verfügbar", "无法打开文件选择器", "ファイルを選択できません"),
+    "Metadata belum dapat dibuka. Periksa ruang penyimpanan lalu coba lagi." to listOf("Cannot open metadata. Check free space and try again.", "No se pueden abrir los metadatos. Comprueba el espacio libre e inténtalo de nuevo.", "Metadaten nicht verfügbar. Speicherplatz prüfen und erneut versuchen.", "无法打开元数据。请检查可用空间后重试。", "メタデータを開けません。空き容量を確認して再試行してください。"),
     "Backup tidak lengkap" to listOf("Incomplete backup", "Copia incompleta", "Sicherung unvollständig", "备份不完整", "バックアップが不完全です"),
     "Backup tidak lengkap (file terpotong)" to listOf("Incomplete backup (truncated file)", "Copia incompleta (archivo truncado)", "Sicherung unvollständig (Datei abgeschnitten)", "备份不完整（文件被截断）", "バックアップの末尾が欠けています"),
     "Bukan file backup Astra Vault" to listOf("Not an Astra Vault backup", "No es una copia de Astra Vault", "Keine Astra Vault-Sicherung", "不是 Astra Vault 备份", "Astra Vault のバックアップではありません"),
@@ -158,6 +157,7 @@ private fun additionalTranslations() = mapOf(
     "Tidak semua byte file asli tersimpan" to listOf("Original not fully copied", "Copia incompleta del original", "Original nicht vollständig kopiert", "未完整复制原文件", "コピーが不完全です"),
     "Versi backup tidak didukung. Perbarui aplikasi." to listOf("Unsupported backup version. Update the app.", "Versión de copia incompatible. Actualiza la aplicación.", "Sicherungsversion nicht unterstützt. App aktualisieren.", "不支持此备份版本。请更新应用。", "未対応のバックアップです。アプリを更新してください。"),
     "Buka Astra Vault" to listOf("Unlock Astra Vault", "Abrir Astra Vault", "Astra Vault entsperren", "解锁 Astra Vault", "Astra Vault のロックを解除"),
+    "Gunakan PIN. Aktifkan ulang biometrik di Pengaturan." to listOf("Use your PIN. Re-enable biometrics in Settings.", "Usa el PIN y reactiva la biometría en Ajustes.", "PIN verwenden und Biometrie in den Einstellungen erneut aktivieren.", "请使用 PIN 码，然后在设置中重新启用生物识别。", "PIN で開き、設定で生体認証を再度有効にしてください。"),
     "Gunakan PIN" to listOf("Use PIN", "Usar PIN", "PIN verwenden", "使用 PIN", "PIN を使用"),
     "PIN salah, coba lagi" to listOf("Incorrect PIN. Try again.", "PIN incorrecto. Inténtalo de nuevo.", "Falsche PIN. Erneut versuchen.", "PIN 错误，请重试。", "PIN が違います。再試行してください。"),
     "PIN tidak sama" to listOf("PINs do not match", "Los PIN no coinciden", "PINs stimmen nicht überein", "PIN 不一致", "PIN が一致しません"),
@@ -247,7 +247,7 @@ private fun additionalTranslations() = mapOf(
     "Password backup" to listOf("Backup password", "Contraseña de la copia", "Backup-Passwort", "备份密码", "バックアップのパスワード"),
     "Ulangi password" to listOf("Repeat password", "Repetir contraseña", "Passwort wiederholen", "重复密码", "パスワードを再入力"),
     "Lanjut" to listOf("Continue", "Continuar", "Weiter", "继续", "続ける"),
-    "Password minimal 6 karakter" to listOf("Use at least 6 characters", "Usa al menos 6 caracteres", "Mindestens 6 Zeichen", "密码至少为 6 位", "6 文字以上で入力してください"),
+    "Password minimal 12 karakter" to listOf("Use at least 12 characters", "Usa al menos 12 caracteres", "Mindestens 12 Zeichen", "密码至少为 12 位", "12 文字以上で入力してください"),
     "Kedua password tidak sama" to listOf("Passwords do not match", "Las contraseñas no coinciden", "Passwörter stimmen nicht überein", "密码不一致", "パスワードが一致しません"),
     "Masukkan password" to listOf("Enter password", "Introduce la contraseña", "Passwort eingeben", "输入密码", "パスワードを入力"),
     "Membuat backup" to listOf("Backing up", "Creando copia", "Sicherung läuft", "正在备份", "バックアップ中"),
@@ -479,12 +479,14 @@ private val translations = additionalTranslations() + mapOf(
     "Periksa Pembaruan" to listOf("Check for updates", "Buscar actualizaciones", "Nach Updates suchen", "检查更新", "アップデートを確認"),
     "Versi terpasang" to listOf("Installed version", "Versión instalada", "Installierte Version", "已安装版本", "現在のバージョン"),
     "PIN lama" to listOf("Current PIN", "PIN actual", "Aktuelle PIN", "原 PIN 码", "現在の PIN"),
-    "PIN baru (4 digit)" to listOf("New PIN (4 digits)", "Nuevo PIN (4 dígitos)", "Neue PIN (4 Ziffern)", "新 PIN 码（4 位）", "新しい PIN（4桁）"),
+    "PIN baru (6 digit)" to listOf("New PIN (6 digits)", "Nuevo PIN (6 dígitos)", "Neue PIN (6 Ziffern)", "新 PIN 码（6 位）", "新しい PIN（6桁）"),
     "Masukkan PIN" to listOf("Enter PIN", "Introduce el PIN", "PIN eingeben", "输入 PIN 码", "PIN を入力"),
-    "Buat PIN baru (4 digit)" to listOf("Create a 4-digit PIN", "Crea un PIN de 4 dígitos", "Vierstellige PIN erstellen", "创建 4 位 PIN 码", "4桁の PIN を作成"),
+    "Buat PIN baru (6 digit)" to listOf("Create a 6-digit PIN", "Crea un PIN de 6 dígitos", "Sechsstellige PIN erstellen", "创建 6 位 PIN 码", "6桁の PIN を作成"),
     "Ulangi PIN" to listOf("Repeat PIN", "Repite el PIN", "PIN wiederholen", "再次输入 PIN 码", "PIN を再入力"),
-    "Buka brankas pribadi Anda dengan aman" to listOf("Unlock your private vault", "Abre tu caja fuerte", "Privaten Tresor öffnen", "安全解锁您的私人保险库", "個人用保管庫のロックを解除"),
-    "Pilih PIN 4 digit untuk melindungi file" to listOf("Choose a 4-digit PIN to protect your files", "Elige un PIN de 4 dígitos para proteger tus archivos", "Wähle eine vierstellige PIN für deine Dateien", "选择 4 位 PIN 码保护文件", "ファイルを保護する4桁の PIN を設定"),
+    "Buka Astra Vault dengan PIN atau biometrik" to listOf("Unlock Astra Vault with your PIN or biometrics", "Abre Astra Vault con tu PIN o biometría", "Astra Vault mit PIN oder Biometrie entsperren", "使用 PIN 码或生物识别解锁 Astra Vault", "PIN または生体認証で Astra Vault を開く"),
+    "Buka Astra Vault dengan PIN" to listOf("Unlock Astra Vault with your PIN", "Abre Astra Vault con tu PIN", "Astra Vault mit PIN entsperren", "使用 PIN 码解锁 Astra Vault", "PIN で Astra Vault を開く"),
+    "Biometrik kuat tidak tersedia" to listOf("Strong biometrics unavailable", "Biometría de clase 3 no disponible", "Starke Biometrie nicht verfügbar", "无法使用强生物识别", "強力な生体認証は利用できません"),
+    "Pilih PIN 6 digit untuk melindungi file" to listOf("Choose a 6-digit PIN to protect your files", "Elige un PIN de 6 dígitos para proteger tus archivos", "Wähle eine sechsstellige PIN für deine Dateien", "选择 6 位 PIN 码保护文件", "ファイルを保護する6桁の PIN を設定"),
     "Masukkan kembali PIN yang baru dibuat" to listOf("Enter your new PIN again", "Vuelve a introducir tu PIN", "Neue PIN erneut eingeben", "请再次输入新 PIN 码", "新しい PIN をもう一度入力"),
     "Memeriksa PIN…" to listOf("Checking PIN…", "Comprobando PIN…", "PIN wird geprüft…", "正在验证 PIN 码…", "PIN を確認中…"),
     "Brankas saya" to listOf("My vault", "Mi caja fuerte", "Mein Tresor", "我的保险库", "マイ保管庫"),
