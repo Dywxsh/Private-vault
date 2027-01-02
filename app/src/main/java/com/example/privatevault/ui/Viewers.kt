@@ -1119,66 +1119,67 @@ private fun CbzReaderContent(
     var exportMenu by remember(book) { mutableStateOf(false) }
     var exportRange by remember(book) { mutableStateOf(0..0) }
     val exportContext = LocalContext.current.applicationContext
-    val destination = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri != null) {
-            // Keep the archive alive after navigating away. The export reads its own
-            // stream at each page offset and never reads extracted temporary files.
-            val archive = book.retainForExport()
-            if (archive == null) {
-                transfers.result = tr("Arsip tidak dapat dibuka kembali.")
-            } else {
-                val range = exportRange
-                transfers.start(tr("Menyimpan halaman komik"), cleanup = { book.releaseSource() }) { report ->
-                    val total = range.count()
-                    var saved = 0
+    val documents = LocalDocuments.current
+    fun exportPages(uri: android.net.Uri?, archive: ComicSource?) {
+        if (uri == null) {
+            if (archive != null) book.releaseSource()
+            return
+        }
+        if (archive == null) {
+            transfers.result = tr("Arsip tidak dapat dibuka kembali.")
+            return
+        }
+        val range = exportRange
+        transfers.start(tr("Menyimpan halaman komik"), cleanup = { book.releaseSource() }) { report ->
+            val total = range.count()
+            var saved = 0
+            try {
+                val target = requireNotNull(androidx.documentfile.provider.DocumentFile.fromTreeUri(exportContext, uri))
+                val prefix = File(displayName).nameWithoutExtension.replace('/', '_').replace('\\', '_')
+                    .trim().take(60).ifBlank { "Komik" }
+                val buffer = ByteArray(65536)
+                for (i in range) {
+                    kotlinx.coroutines.yield()
+                    val name = names[i]
+                    val pageSize = archive.size(name)
+                    require(pageSize in 1L..67108864L)
+                    val ext = name.substringAfterLast('.').lowercase()
+                    require(ext in setOf("jpg","jpeg","png","webp","gif","bmp","avif","heic","heif"))
+                    val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+                    val doc = requireNotNull(target.createFile(mime, "$prefix-${(i+1).toString().padStart(4,'0')}.$ext"))
                     try {
-                        val target = requireNotNull(androidx.documentfile.provider.DocumentFile.fromTreeUri(exportContext, uri))
-                        val prefix = File(displayName).nameWithoutExtension.replace('/', '_').replace('\\', '_')
-                            .trim().take(60).ifBlank { "Komik" }
-                        val buffer = ByteArray(65536)
-                        for (i in range) {
-                            kotlinx.coroutines.yield()
-                            val name = names[i]
-                            val pageSize = archive.size(name)
-                            require(pageSize in 1L..67108864L)
-                            val ext = name.substringAfterLast('.').lowercase()
-                            require(ext in setOf("jpg","jpeg","png","webp","gif","bmp","avif","heic","heif"))
-                            val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
-                            val doc = requireNotNull(target.createFile(mime, "$prefix-${(i+1).toString().padStart(4,'0')}.$ext"))
-                            try {
-                                archive.open(name).use { input ->
-                                    requireNotNull(exportContext.contentResolver.openOutputStream(doc.uri)).use { out ->
-                                        var remaining = pageSize
-                                        while (true) {
-                                            kotlinx.coroutines.yield()
-                                            val n = input.read(buffer)
-                                            if (n < 0) break
-                                            remaining -= n
-                                            check(remaining >= 0)
-                                            out.write(buffer, 0, n)
-                                        }
-                                        check(remaining == 0L)
-                                    }
+                        archive.open(name).use { input ->
+                            requireNotNull(exportContext.contentResolver.openOutputStream(doc.uri)).use { out ->
+                                var remaining = pageSize
+                                while (true) {
+                                    kotlinx.coroutines.yield()
+                                    val n = input.read(buffer)
+                                    if (n < 0) break
+                                    remaining -= n
+                                    check(remaining >= 0)
+                                    out.write(buffer, 0, n)
                                 }
-                            } catch (e: Exception) {
-                                runCatching { doc.delete() }
-                                throw e
+                                check(remaining == 0L)
                             }
-                            saved++
-                            report(saved.toFloat() / total, "$saved ${tr("dari")} $total ${tr("halaman")}")
                         }
-                        "$saved ${tr("halaman disimpan")}"
-                    } catch (e: kotlinx.coroutines.CancellationException) {
+                    } catch (e: Exception) {
+                        runCatching { doc.delete() }
                         throw e
-                    } catch (_: Exception) {
-                        "${tr("Penyimpanan terhenti.")} $saved ${tr("dari")} $total ${tr("halaman disimpan")}."
                     }
+                    saved++
+                    report(saved.toFloat() / total, "$saved ${tr("dari")} $total ${tr("halaman")}")
                 }
+                "$saved ${tr("halaman disimpan")}"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                "${tr("Penyimpanan terhenti.")} $saved ${tr("dari")} $total ${tr("halaman disimpan")}."
             }
         }
     }
+    val externalDestination = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+    ) { uri -> if (uri != null && fullscreen) exportPages(uri, book.retainForExport()) }
     if (exportMenu) VaultDialog(onDismissRequest = { exportMenu = false },
         title = { Text(tr("Simpan gambar di luar brankas")) },
         text = { Column {
@@ -1187,8 +1188,13 @@ private fun CbzReaderContent(
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), onClick = {
                     exportMenu = false
                     exportRange = range
-                    if (!fullscreen) ExternalFlow.active = true
-                    destination.launch(null)
+                    if (fullscreen) externalDestination.launch(null)
+                    else if (documents != null) {
+                        val archive = book.retainForExport()
+                        if (archive == null) transfers.result = tr("Arsip tidak dapat dibuka kembali.")
+                        else documents.choose(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
+                            null, cancel = { book.releaseSource() }) { uri -> exportPages(uri, archive) }
+                    }
                 }) {
                     Icon(if (range == names.indices && names.size > 1) Icons.Default.Collections else Icons.Default.Image, null)
                     Text(label, Modifier.weight(1f).padding(horizontal = 12.dp))
