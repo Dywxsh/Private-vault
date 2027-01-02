@@ -56,7 +56,7 @@ class MainActivity : FragmentActivity() {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         allowCapture = getSharedPreferences("appearance", 0).getBoolean("allowCapture", false)
         val repo = VaultRepository(applicationContext); val pm = PinManager(this)
-        repo.clearCache(keepTransfers = Ops.running) // bersihkan sisa file sementara
+        repo.clearCache()
         nightMode = getSharedPreferences("appearance", 0).getBoolean("dark", false)
         setContent {
             VaultTheme {
@@ -114,26 +114,64 @@ class MainActivity : FragmentActivity() {
                 var favScrollOffset by remember { mutableIntStateOf(0) }
                 val changed: () -> Unit = { revision++; Unit }
                 val searchState = remember { SearchState() }
-                LaunchedEffect(Unit) {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { repo.migrateThumbnails() } }
-                    changed()
-                }
-                // Kunci otomatis saat aplikasi ditutup / ke background
-                var stopAt by remember { mutableLongStateOf(0L) }
-                val owner = LocalLifecycleOwner.current
-                DisposableEffect(owner) {
-                    val o = LifecycleEventObserver { _, e ->
-                        if (e == Lifecycle.Event.ON_STOP) stopAt = System.currentTimeMillis()
-                        if (e == Lifecycle.Event.ON_START) {
-                            // Kembali dari pemilih file bukan alasan untuk mengunci (jika tidak, impor ikut batal).
-                            val external = ExternalFlow.active; ExternalFlow.active = false
-                            if (!external && stopAt > 0 && System.currentTimeMillis() - stopAt >= pm.autoLockMs) {
-                                locked = true; screen = Screen.Home; searchState.reset(); repo.clearCache(keepTransfers = Ops.running); CbzCache.clear()
-                            }
-                            stopAt = 0L
+                var clipboard by remember { mutableStateOf<List<VaultFile>>(emptyList()) }
+                var ready by remember { mutableStateOf(false) }
+                var failed by remember { mutableStateOf(false) }
+                var retry by remember { mutableIntStateOf(0) }
+                val documents = rememberVaultDocuments(locked || !ready)
+                LaunchedEffect(locked, retry) {
+                    if (!locked && !ready) {
+                        failed = false
+                        try {
+                            withContext(Dispatchers.IO) { repo.prepareMetadata() }
+                            ready = true
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            failed = true
                         }
                     }
-                    owner.lifecycle.addObserver(o); onDispose { owner.lifecycle.removeObserver(o) }
+                }
+                LaunchedEffect(ready, locked) {
+                    if (ready && !locked) {
+                        withContext(Dispatchers.IO) { runCatching { repo.migrateThumbnails() } }
+                        changed()
+                    }
+                }
+                val owner = LocalLifecycleOwner.current
+                DisposableEffect(owner) {
+                    val timer = SessionTimeout()
+                    val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                    fun now() = android.os.SystemClock.elapsedRealtime()
+                    fun lock() {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                        locked = true
+                        screen = Screen.Home
+                        searchState.reset()
+                        clipboard = emptyList()
+                        repo.clearCache()
+                        CbzCache.clear()
+                    }
+                    val expire = Runnable { if (timer.elapsed(now(), pm.autoLockMs)) lock() }
+                    val observer = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_STOP -> {
+                                timer.stop(now())
+                                handler.removeCallbacks(expire)
+                                if (pm.autoLockMs <= 0L) lock() else handler.postDelayed(expire, pm.autoLockMs)
+                            }
+                            Lifecycle.Event.ON_START -> {
+                                handler.removeCallbacks(expire)
+                                if (timer.start(now(), pm.autoLockMs)) lock()
+                            }
+                            else -> Unit
+                        }
+                    }
+                    owner.lifecycle.addObserver(observer)
+                    onDispose {
+                        owner.lifecycle.removeObserver(observer)
+                        handler.removeCallbacks(expire)
+                    }
                 }
                 androidx.activity.compose.BackHandler(enabled = !locked && screen != Screen.Home) {
                     screen = when (val current = screen) {
@@ -141,7 +179,6 @@ class MainActivity : FragmentActivity() {
                         else -> { if (current == Screen.Search) searchState.reset(); Screen.Home }
                     }
                 }
-                var clipboard by remember { mutableStateOf<List<VaultFile>>(emptyList()) }
                 var intro by androidx.compose.runtime.saveable.rememberSaveable {
                     mutableStateOf(android.animation.ValueAnimator.areAnimatorsEnabled())
                 }
@@ -170,8 +207,17 @@ class MainActivity : FragmentActivity() {
                                     alpha = fade.value
                                 })
                         }
-                    } else LockScreen(pm) { locked = false }
-                } else {
+                    } else LockScreen(pm) {
+                        if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) locked = false
+                    }
+                } else if (!ready) {
+                    Box(Modifier.fillMaxSize().background(Bg).padding(24.dp), contentAlignment = Alignment.Center) {
+                        if (failed) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(tr("Metadata belum dapat dibuka. Periksa ruang penyimpanan lalu coba lagi."))
+                            Button(onClick = { retry++ }) { Text(tr("Coba lagi")) }
+                        } else CircularProgressIndicator()
+                    }
+                } else CompositionLocalProvider(LocalDocuments provides documents) {
                     PendingReport()
                     val catalog = remember(repo, version) { VaultCatalog() }
                     val gridSearch = remember((screen as? Screen.View)?.back ?: screen) { FolderQuery() }
@@ -364,7 +410,6 @@ class ExternalViewerActivity : androidx.activity.ComponentActivity() {
                         return@withContext null
                     }
                     val dir = File(cacheDir, "preview").apply { mkdirs() }
-                    dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86400000L }?.forEach { it.delete() }
                     val input = requireNotNull(contentResolver.openInputStream(uri)).buffered()
                     input.use {
                         input.mark(8)
