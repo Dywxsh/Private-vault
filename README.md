@@ -107,6 +107,18 @@ Panduan ini mengikuti kode di branch yang sedang dibaca. Lihat [catatan rilis](h
 2. [Periksa APK](#verifikasi-apk), buka berkasnya, lalu ikuti petunjuk Android dan Play Protect.
 3. Saat pertama membuka aplikasi, pilih bahasa lalu buat PIN. Untuk memperbarui instalasi lama, gunakan APK dengan nama paket dan sertifikat yang sama.
 
+### Perubahan keamanan yang disiapkan untuk 1.6.0
+
+- PIN baru menggunakan enam digit. PIN lama tetap berlaku sampai diganti lewat **Pengaturan → Ubah PIN**.
+- Biometrik perlu diaktifkan pada instalasi baru dan memerlukan sensor yang memenuhi kelas kuat Android. Pastikan kamu ingat PIN sebelum memperbarui, terutama jika biasanya membuka brankas dengan wajah.
+- Kata sandi backup dan paket Quick Share baru minimal 12 karakter. Cadangan lama tetap menggunakan kata sandi aslinya.
+- Dialog PIN dan kata sandi tetap terlindungi saat izin tangkap layar aktif. Aplikasi membersihkan sisa cache pembaca dari proses sebelumnya ketika dimulai kembali.
+- Kunci otomatis juga berlaku saat memilih dokumen. Jika batas waktu terlewati, buka kunci untuk melanjutkan. Ulangi pemilihan jika proses aplikasi sudah ditutup Android.
+- Informasi favorit, sampul, urutan, riwayat backup dan lokasi asal di Sampah dipindah ke preferensi terenkripsi. Nama fisik berkas dan folder di penyimpanan privat masih dipertahankan.
+- Saat sidik jari berubah, gunakan PIN lalu matikan dan aktifkan kembali biometrik di Pengaturan bila diperlukan.
+
+Lihat [tahapan dan pengujian](ANDROID-1.6.0.md) untuk status persiapan.
+
 > [!IMPORTANT]
 > Menghapus aplikasi atau datanya juga menghapus brankas lokal. Jika Android menolak pembaruan, simpan dan uji cadangan sebelum mempertimbangkan pemasangan ulang.
 
