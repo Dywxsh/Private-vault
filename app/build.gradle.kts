@@ -10,7 +10,7 @@ android {
     buildToolsVersion = "35.0.0"
     defaultConfig {
         applicationId = "com.dhika.app"
-        minSdk = 26; targetSdk = 35; versionCode = 25; versionName = "1.5.3"
+        minSdk = 26; targetSdk = 35; versionCode = 26; versionName = "1.6.0"
     }
     signingConfigs {
         create("release") {
@@ -90,4 +90,3 @@ val prepareLauncher = tasks.register("prepareLauncher") {
 }
 android.sourceSets.getByName("main").res.srcDir(launcherResources)
 tasks.named("preBuild") { dependsOn(prepareLauncher) }
-
